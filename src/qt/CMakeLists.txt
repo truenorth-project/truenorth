@@ -54,7 +54,9 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOUIC_SEARCH_PATHS forms)
 
-configure_file(bitcoin_locale.qrc bitcoin_locale.qrc USE_SOURCE_PERMISSIONS COPYONLY)
+# English only for now (#30): the translations in locale/ still carry Bitcoin Core's strings, so they are
+# neither compiled nor bundled; the GUI falls back to its English source strings. They stay in the tree for a
+# TrueNorth translation process later (re-enable with this file, the qrc below and add_subdirectory(locale)).
 
 # The bitcoinqt sources have to include headers in
 # order to parse them to collect translatable strings.
@@ -120,7 +122,6 @@ add_library(bitcoinqt STATIC EXCLUDE_FROM_ALL
   $<$<PLATFORM_ID:Windows>:winshutdownmonitor.cpp>
   $<$<PLATFORM_ID:Windows>:winshutdownmonitor.h>
   bitcoin.qrc
-  ${CMAKE_CURRENT_BINARY_DIR}/bitcoin_locale.qrc
 )
 target_compile_definitions(bitcoinqt
   PUBLIC
@@ -245,7 +246,7 @@ if(qt_lib_type STREQUAL "STATIC_LIBRARY")
   )
 endif()
 
-add_subdirectory(locale)
+# add_subdirectory(locale)   # English only for now, see the note near the top
 
 add_executable(truenorth-qt
   main.cpp
