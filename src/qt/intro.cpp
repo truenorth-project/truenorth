@@ -51,9 +51,8 @@ Intro::Intro(QWidget *parent, int64_t blockchain_size_gb, int64_t chain_state_si
 
     ui->lblExplanation1->setText(ui->lblExplanation1->text()
         .arg(CLIENT_NAME)
-        .arg(m_blockchain_size_gb)
-        .arg(2009)
-        .arg(tr("Bitcoin"))
+        .arg(2026)
+        .arg(tr("TrueNorth"))
     );
     ui->lblExplanation2->setText(ui->lblExplanation2->text().arg(CLIENT_NAME));
 
@@ -301,14 +300,16 @@ void Intro::UpdatePruneLabels(bool prune_checked)
     }
     ui->lblExplanation3->setVisible(prune_checked);
     ui->pruneGB->setEnabled(prune_checked);
-    static constexpr uint64_t nPowTargetSpacing = 10 * 60;  // from chainparams, which we don't have at this stage
-    static constexpr uint32_t expected_block_data_size = 2250000;  // includes undo data
-    const uint64_t expected_backup_days = m_prune_target_gb * 1e9 / (uint64_t(expected_block_data_size) * 86400 / nPowTargetSpacing);
-    ui->lblPruneSuffix->setText(
+    // No "restore backups N days old" estimate: it assumed Bitcoin's 10-minute blocks of ~2.25 MB, while how
+    // much a TrueNorth block holds depends on how much it is used. Say what the limit means against the
+    // chain's assumed size instead (the same comparison as the storage message above).
+    ui->lblPruneSuffix->setText(m_prune_target_gb > m_blockchain_size_gb
         //: Explanatory text on the capability of the current prune target.
-        tr("(sufficient to restore backups %n day(s) old)", "", expected_backup_days));
+        ? tr("(more than the whole block chain today)")
+        //: Explanatory text on the capability of the current prune target.
+        : tr("(keeps the most recent blocks; older ones are deleted)"));
     ui->sizeWarningLabel->setText(
-        tr("%1 will download and store a copy of the Bitcoin block chain.").arg(CLIENT_NAME) + " " +
+        tr("%1 will download and store a copy of the TrueNorth block chain.").arg(CLIENT_NAME) + " " +
         storageRequiresMsg.arg(m_required_space_gb) + " " +
         tr("The wallet will also be stored in this directory.")
     );
