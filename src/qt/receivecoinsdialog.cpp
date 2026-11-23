@@ -93,6 +93,9 @@ void ReceiveCoinsDialog::setModel(WalletModel *_model)
             ui->addressType->setItemData(index, tooltip, Qt::ToolTipRole);
             if (model->wallet().getDefaultAddressType() == type) ui->addressType->setCurrentIndex(index);
         };
+        // P2QRH first: TrueNorth's default type. Without it here the wallet's default matched no entry and the
+        // dropdown fell back to its first one, Legacy.
+        add_address_type(OutputType::BECH32M_QRH, tr("P2QRH (recommended)"), tr("TrueNorth's default address type (north1z...): the address commits to a hash of the key, not the key itself."));
         add_address_type(OutputType::LEGACY, tr("Base58 (Legacy)"), tr("Not recommended due to higher fees and less protection against typos."));
         add_address_type(OutputType::P2SH_SEGWIT, tr("Base58 (P2SH-SegWit)"), tr("Generates an address compatible with older wallets."));
         add_address_type(OutputType::BECH32, tr("Bech32 (SegWit)"), tr("Generates a native segwit address (BIP-173). Some old wallets don't support it."));

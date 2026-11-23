@@ -9,6 +9,7 @@
 #include <interfaces/chain.h>
 #include <interfaces/node.h>
 #include <key_io.h>
+#include <outputtype.h>
 #include <qt/bitcoinamountfield.h>
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
@@ -36,6 +37,7 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QObject>
@@ -307,6 +309,10 @@ void TestGUI(interfaces::Node& node, const std::shared_ptr<CWallet>& wallet)
     // Check Request Payment button
     ReceiveCoinsDialog receiveCoinsDialog(platformStyle.get());
     receiveCoinsDialog.setModel(&walletModel);
+    // P2QRH is listed first and selected: it is the wallet's default address type
+    QComboBox* addressTypeCombo = receiveCoinsDialog.findChild<QComboBox*>("addressType");
+    QCOMPARE(addressTypeCombo->itemData(0).toInt(), (int)OutputType::BECH32M_QRH);
+    QCOMPARE(addressTypeCombo->currentData().toInt(), (int)OutputType::BECH32M_QRH);
     RecentRequestsTableModel* requestTableModel = walletModel.getRecentRequestsTableModel();
 
     // Label input
@@ -335,6 +341,8 @@ void TestGUI(interfaces::Node& node, const std::shared_ptr<CWallet>& wallet)
             QVERIFY(address.isEmpty());
             address = receiveRequestDialog->QObject::findChild<QLabel*>("address_content")->text();
             QVERIFY(!address.isEmpty());
+            // the request hands out a P2QRH address
+            QVERIFY(std::holds_alternative<WitnessV2QRH>(DecodeDestination(address.toStdString())));
 
             QCOMPARE(uri.count("amount=0.00000001"), 2);
             QCOMPARE(receiveRequestDialog->QObject::findChild<QLabel*>("amount_tag")->text(), QString("Amount:"));
