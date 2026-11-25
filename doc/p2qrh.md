@@ -211,8 +211,8 @@ Script paths and new signature schemes are therefore planned for a new output
 type, **witness version 3** (`north1r…` on mainnet), activated by soft fork at
 a height. Today's nodes already treat any witness v3 spend as valid at
 consensus and refuse to relay one, the upgradable-witness convention of
-BIP-141, which is what makes adding it a soft fork. Its specification is a
-separate document. It must meet these requirements:
+BIP-141, which is what makes adding it a soft fork. Its specification is
+[`doc/p2qrh-v3.md`](p2qrh-v3.md) (draft). It must meet these requirements:
 
 - **Key path and script path**, reusing BIP-341/342 (tapscript) rather than
   new interpreter logic.

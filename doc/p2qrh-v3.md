@@ -1,0 +1,361 @@
+# P2QRH v3: script paths and upgradable signature schemes
+
+**Status:** Draft for review. Not active on any network.
+**Requirements:** [`doc/design/p2qrh-upgrade-path.md`](design/p2qrh-upgrade-path.md)
+**Base output type:** [`doc/p2qrh.md`](p2qrh.md) (witness v2)
+
+## Summary
+
+Witness version 3 is a second P2QRH output type. Like v2, its 32-byte program
+is a hash commitment to a signature scheme, a public key and a script tree, so
+no public key appears on chain until the output is spent. Unlike v2, it can be
+spent two ways:
+
+- **Key path:** one signature from the committed key.
+- **Script path:** a script from the committed tree, executed as tapscript
+  (BIP-342), with a Merkle proof that it belongs to the tree (BIP-341).
+
+And it can be extended without a hard fork. An unknown `scheme_id`, spend type
+or leaf version succeeds once the commitment and, for a script path, the Merkle
+proof check out, the way Taproot treats unknown leaf versions. Consensus can
+then give each of them a meaning later by soft fork, and policy refuses them
+until it does.
+
+v2 is unchanged and stays valid permanently.
+
+Throughout, "BIP-341" and "BIP-342" mean the Taproot and tapscript rules as
+TrueNorth Core already implements them for witness v1.
+
+## Output format
+
+```
+scriptPubKey: OP_3 <32-byte commitment>
+```
+
+A witness v3 program of any length other than 32 bytes is not P2QRH v3. It
+stays an unencumbered upgradable witness program: consensus accepts any spend
+of it and policy refuses one, as BIP-141 and v2 already do.
+
+## Address encoding
+
+Bech32m (BIP-350), witness version 3, so the character after the separator is
+`r`:
+
+| Chain    | HRP       | Form          | Length |
+|----------|-----------|---------------|--------|
+| Mainnet  | `north`   | `north1r…`    | 65     |
+| Testnet4 | `tnorth4` | `tnorth41r…`  | 67     |
+| Signet   | `snorth`  | `snorth1r…`   | 66     |
+| Regtest  | `rnorth`  | `rnorth1r…`   | 66     |
+
+Today's nodes and wallets already decode these as valid destinations (BIP-350
+treats unknown witness versions that way), and creating such an output is
+standard. See [No mainnet use before activation](#no-mainnet-use-before-activation).
+
+Wallets should show both v2 and v3 as "P2QRH"; where the difference matters
+(for example in coin control), "P2QRH v3".
+
+## Commitment
+
+```
+commitment = TaggedHash("TrueNorth/QRH/v3", scheme_id || script_root || pubkey)
+```
+
+- `TaggedHash(tag, m) = SHA256(SHA256(tag) || SHA256(tag) || m)`, as defined in
+  BIP-340.
+- `scheme_id`: 1 byte, from the [scheme registry](#scheme-registry).
+- `script_root`: 32 bytes, the root of the script tree. For an output with no
+  script tree it is `0x00…00`.
+- `pubkey`: the scheme's public key encoding, of any length. For
+  `scheme_id=0x01` it is a 32-byte BIP-340 x-only key.
+
+`script_root` comes before `pubkey` so the encoding is unambiguous whatever
+the key's length: the first byte is the scheme, the next 32 are the root, and
+the rest is the key. SHA-256 commits to the message length.
+
+The tag differs from v2's `"TrueNorth/QRH/v1"` and the construction differs too
+(tagged hash, field order), so a v2 and a v3 commitment can never be the same
+value, and knowing one tells nothing about the other.
+
+## Witness format
+
+The top element of every v3 witness, after removing an optional annex, is the
+**opening**:
+
+```
+opening = scheme_id (1 byte) || spend_type (1 byte) || script_root (32 bytes) || pubkey (rest)
+```
+
+It is at least 34 bytes. It carries everything needed to recompute the
+commitment, in a layout fixed for every present and future scheme and spend
+type. `spend_type` is not part of the commitment: the spender chooses it.
+
+**Key path** (`spend_type = 0x00`), bottom to top:
+
+```
+[signature]
+[opening]
+```
+
+**Script path** (`spend_type = 0x01`), bottom to top:
+
+```
+[script inputs …]
+[script]
+[control]          leaf_version (1 byte) || path (32·m bytes), 0 ≤ m ≤ 128
+[opening]
+```
+
+`path` is the Merkle path from the script's leaf to `script_root`, each 32-byte
+node as in BIP-341's control block. v3's control block has no internal key and
+no parity bit: the key is in the opening, and nothing is tweaked.
+
+**Annex.** As in BIP-341 and v2: if the witness has at least two elements and
+the top one starts with `0x50`, it is an annex, removed first and committed in
+the signature hash. Because the opening's first byte is `scheme_id`,
+`scheme_id=0x50` stays excluded from the registry, as in v2.
+
+## Consensus validation
+
+Applied to a witness v3 program of exactly 32 bytes, when v3 is active. Before
+activation, and for programs of other lengths, any spend is valid at consensus.
+
+1. Remove an annex, if present.
+2. The witness must have at least one element. Take the top one as the opening.
+   It must be at least 34 bytes. Read `scheme_id`, `spend_type`, `script_root`
+   and `pubkey` from it.
+3. Recompute the commitment from `scheme_id`, `script_root` and `pubkey`. It
+   must equal the program.
+4. **Hook:** if `scheme_id` is not an active scheme, succeed.
+5. **Hook:** if `spend_type` is neither `0x00` nor `0x01`, succeed.
+6. **Key path** (`spend_type = 0x00`):
+   1. Exactly one element must remain, the signature.
+   2. The scheme verifies it. For `scheme_id=0x01`: `pubkey` must be 32 bytes,
+      and the signature must be a valid BIP-340 Schnorr signature over the
+      BIP-341 key-path signature hash ([Sighash](#sighash)). Signature size and
+      hash type rules are BIP-341's.
+7. **Script path** (`spend_type = 0x01`):
+   1. At least two elements must remain. Take the top one as the control
+      block and the next as the script.
+   2. The control block must be `1 + 32·m` bytes with `0 ≤ m ≤ 128`.
+      `leaf_version` is its first byte.
+   3. Compute the leaf hash `TaggedHash("TapLeaf", leaf_version ||
+      compact_size(len(script)) || script)` and fold the path into it with
+      `TapBranch` exactly as BIP-341 does. The result must equal
+      `script_root`.
+   4. **Hook:** if `leaf_version` is not `0xc0`, succeed.
+   5. Execute the script as tapscript (BIP-342) with the remaining elements as
+      its initial stack, including BIP-342's `OP_SUCCESSx`, unknown public key
+      types and validation weight budget. The budget is 50 plus the serialized
+      size of the whole witness, opening and annex included.
+
+Steps 2, 3 and 7.1 to 7.3 can only fail, and they run before every hook. That
+is what makes each hook safe: nothing succeeds without opening the output's
+own commitment, and for a script path without proving the script is in its
+tree. Steps 6 and 7.5 fail or succeed on the rules of an active scheme.
+
+### Script errors
+
+New errors, in the style of v2's:
+
+| Script error                | Meaning                                                     |
+|-----------------------------|-------------------------------------------------------------|
+| `QRH3_OPENING_SIZE`         | Opening shorter than 34 bytes                               |
+| `WITNESS_PROGRAM_MISMATCH`  | Commitment does not match the program                       |
+| `QRH3_KEYPATH_WITNESS_SIZE` | Key path: anything but exactly one element under the opening |
+| `QRH_PUBKEY_SIZE`           | Public key has the wrong size for its scheme                |
+| `QRH3_SCRIPTPATH_WITNESS_SIZE` | Script path: fewer than two elements under the opening   |
+| `TAPROOT_WRONG_CONTROL_SIZE`| Control block size is not `1 + 32·m`, `m ≤ 128`             |
+| `QRH3_SCRIPT_ROOT_MISMATCH` | Merkle path does not lead to `script_root`                  |
+
+Signature and script execution errors are BIP-340/341/342's.
+
+## Sighash
+
+For `scheme_id=0x01`, key path and script path use BIP-341's signature message
+unchanged:
+
+- key path: `ext_flag = 0`;
+- script path: `ext_flag = 1`, with BIP-342's extension (`tapleaf_hash`,
+  `key_version = 0x00`, `codesep_pos`), where `tapleaf_hash` is the leaf hash
+  computed in step 7.3.
+
+The message commits to every spent output's scriptPubKey, so a signature for a
+v3 input is bound to that output's commitment and through it to its
+`scheme_id`, key and script tree. It cannot be reused for a v2 or Taproot
+output with the same key, and the scheme cannot be swapped without changing the
+output.
+
+A later scheme defines its own signature message and binds its `scheme_id`
+into it.
+
+## Scheme registry
+
+v3 shares v2's numbering:
+
+| scheme_id   | Scheme                       | v3 status at activation        |
+|-------------|------------------------------|--------------------------------|
+| `0x00`      | reserved                     | never assigned                 |
+| `0x01`      | secp256k1 Schnorr (BIP-340)  | **active**                     |
+| `0x02`      | ML-DSA-44                    | reserved for a future soft fork |
+| `0x03`      | Falcon-512                   | reserved for a future soft fork |
+| `0x04`      | SLH-DSA-128s                 | reserved for a future soft fork |
+| `0x05–0xFE` | unassigned                   |                                |
+| `0x50`      | (annex tag)                  | never assigned                 |
+| `0xFF`      | sentinel                     | never assigned                 |
+
+An inactive `scheme_id` succeeds at consensus once its commitment checks out
+(step 4) and is refused by policy. Activating a scheme later is a soft fork:
+it replaces "succeed" with that scheme's verification, for both spend types.
+
+## Key path or not
+
+This draft keeps a key path, for these reasons:
+
+- **Cost and privacy of the common case.** When every party agrees, a spend is
+  one signature, and with MuSig2 a shared output spends like any single-key
+  one. Without a key path, every spend reveals a script and a Merkle proof.
+- **MuSig2 needs it.** n-of-n multisig works on v2 today through key
+  aggregation; dropping the key path would make v3 worse than v2 for it.
+- **No cost to quantum resistance at rest.** The commitment hides the key
+  until the output is spent, whichever path it is spent by.
+- **Script-only outputs remain possible.** Commit to a key nobody can sign
+  for. For `scheme_id=0x01`, use BIP-341's provably unspendable point
+  `H` (x-only `0x50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0`),
+  or a key derived from it as BIP-341 suggests if the output should not reveal
+  that it is script-only.
+
+**Trade-off to review.** Unlike Taproot, where a tweak hides the tree entirely,
+a v3 key-path spend reveals `script_root`. With `0x00…00` for "no tree", a
+key-path spend shows whether the output had a tree, though not what was in it.
+Wallets that want key-path spends of tree and no-tree outputs to look alike
+would need to commit to a random-looking value instead, and to back it up. This
+draft keeps `0x00…00` for simplicity, as v2 does, and leaves the choice open.
+
+## Standardness / mempool policy
+
+Policy refuses, until a soft fork gives them a meaning:
+
+- a v3 spend with an inactive `scheme_id`, an unknown `spend_type` or a
+  `leaf_version` other than `0xc0`;
+- any annex;
+- v3 programs other than 32 bytes, as for every upgradable witness program;
+- before activation, any v3 spend.
+
+For `scheme_id=0x01`, policy also requires an opening of exactly 66 bytes
+(1 + 1 + 32 + 32), and applies BIP-342's script-path policy limits (stack item
+size and the rest) as for Taproot.
+
+## Upgradability
+
+For each rule, what a later soft fork can add on top of it. A rule that fails
+on every unknown case closes that door; one that leaves unknown cases valid at
+consensus and refused by policy keeps it open.
+
+| Rule | Unknown cases at consensus | What a soft fork can add |
+|------|----------------------------|--------------------------|
+| Program length 32 | other lengths: succeed | new output types in v3 |
+| Opening at least 34 bytes, commitment matches | fail | nothing: this is the security of every hook |
+| `scheme_id` | inactive: succeed | new signature schemes (post-quantum), each with its own key encoding and sighash, for both spend types |
+| `spend_type` | other than `0x00`/`0x01`: succeed | new spend types, reading anything beneath the opening |
+| Key path, scheme `0x01` | none: one BIP-340 signature | nothing (as Taproot's key path); add a new scheme or spend type instead |
+| Control block size and Merkle proof | fail | nothing: this is the security of the leaf-version hook |
+| `leaf_version` | other than `0xc0`: succeed | new script languages |
+| Tapscript (`0xc0`) | `OP_SUCCESSx`, unknown key types: succeed | new opcodes and key types, as in Taproot |
+| Annex | accepted, committed in the sighash | new per-input data |
+
+## No mainnet use before activation
+
+Until v3 activates, consensus does not protect v3 outputs: any miner can spend
+one. Wallets must not create v3 outputs on mainnet before activation, must not
+create an address for an inactive scheme on any chain, and should warn before
+sending to a v3 address on mainnet until then.
+
+Multisig, timelocks and escrow are for regtest and testnet4 until mainnet
+activation. n-of-n multisig on mainnet works today through MuSig2 on v2.
+
+## Activation
+
+Open; septentrion's decision after review of this specification. To settle:
+
+- the method: a fixed height with long notice, or miner signalling with a
+  fallback height;
+- the height on mainnet, the notice period, and how long v3 runs on testnet4
+  first;
+- confirming the main miners run the enforcing release before the height.
+
+Testnet4 and regtest can enable v3 from a height in the implementing release,
+so it can be tested long before mainnet.
+
+## Wallet and descriptor support
+
+- A descriptor `qrh3(KEY)` for key-path outputs and `qrh3(KEY, TREE)` with
+  script trees, `TREE` written as in `tr()`. `KEY` may be a MuSig2 aggregate
+  where descriptors support it.
+- Default address type: v2 until activation, then a separate decision
+  (see the decision record's open questions).
+- PSBT: the BIP-371 Taproot fields, with v3 equivalents where v3 differs (the
+  opening instead of the internal key and Merkle root). To be specified with
+  the implementation.
+
+## Test vectors and tests
+
+Before activation, in the format of `src/test/data/p2qrh_wallet_vectors.json`:
+
+- commitments, scriptPubKeys and addresses on every chain, with and without
+  script trees;
+- key-path and script-path spends for `scheme_id=0x01`, with intermediate
+  hashes, the signature message, the witness and the final transaction;
+- witnesses that must fail, with their script errors.
+
+Tests:
+
+- Spending an existing output through every other `scheme_id` fails (needs a
+  commitment preimage).
+- Wrong pubkey, wrong `script_root`, wrong Merkle path, wrong tag, and a v2
+  commitment presented as v3 each fail.
+- An inactive `scheme_id`, an unknown `spend_type` and an unknown leaf version
+  with a matching commitment (and proof) succeed under consensus rules and are
+  refused by policy.
+- v2 behaviour is unchanged: the existing P2QRH vectors still pass.
+- Before activation, v3 spends are accepted by consensus and refused by
+  policy, on every chain.
+- Tapscript behaviour matches Taproot's script path for the same scripts
+  (reusing the Taproot script tests where possible).
+
+## Rationale
+
+**One opening element at the top.** The hook has to find `scheme_id`,
+`script_root` and the key in the same place for every scheme that will ever
+exist, including kilobyte-sized post-quantum keys. Putting them in one
+fixed-layout element read before anything else means a future scheme or spend
+type changes only what lies beneath the opening.
+
+**An explicit `script_root`, also on the script path.** Taproot recomputes the
+root from the Merkle proof and never sends it. Sending it in the opening costs
+32 bytes on a script-path spend, and lets step 3 check the commitment the same
+way for every spend type, before any hook. The Merkle proof is then checked
+against it.
+
+**`spend_type` outside the commitment.** It describes how this spend opens the
+output, not what the output is. The same output can be spent by key path or
+script path.
+
+**Tagged hash, and Taproot's leaf and branch hashes.** BIP-340 tagged hashes
+are what Taproot uses, the code exists, and they allow precomputed midstates.
+Reusing `TapLeaf` and `TapBranch` means v3 trees are built and proven with the
+existing Taproot code. Domain separation from Taproot comes from v3's own
+commitment tag and from the signature message, which commits to the spent
+scriptPubKey.
+
+**No tweak.** Taproot hides the tree by tweaking the key, which works only for
+elliptic-curve keys. A hash commitment works for any scheme, which is the point
+of P2QRH, at the cost described in [Key path or not](#key-path-or-not).
+
+## References
+
+- [`doc/p2qrh.md`](p2qrh.md): P2QRH witness v2
+- [`doc/design/p2qrh-upgrade-path.md`](design/p2qrh-upgrade-path.md): decision record and requirements
+- BIP-141 (Segregated Witness), BIP-340 (Schnorr signatures), BIP-341 (Taproot),
+  BIP-342 (Tapscript), BIP-350 (Bech32m), BIP-371 (Taproot PSBT fields),
+  BIP-327 (MuSig2)
