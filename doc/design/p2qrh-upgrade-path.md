@@ -6,7 +6,8 @@ witness version 3, activated by soft fork. Witness version 2 stays as it is.
 
 This records why, what else was considered, and the risks and requirements the
 v3 work has to meet. Use it as the checklist while v3 is specified, built and
-reviewed. The protocol itself is in [`doc/p2qrh.md`](../p2qrh.md).
+reviewed. The protocol itself is in [`doc/p2qrh.md`](../p2qrh.md), and the
+draft v3 specification in [`doc/p2qrh-v3.md`](../p2qrh-v3.md).
 
 ## The problem
 
@@ -131,12 +132,15 @@ has nothing to build on. This is the state until A ships, not a separate path.
 
 ## Requirements for the v3 specification
 
-- [ ] Key path and script path. Decide explicitly whether v3 has a key path;
-      the commitment hides the key either way.
+- [x] Key path and script path. Decided 2026-11-28: v3 keeps a key path. An
+      output with no tree commits to a root derived from its key's BIP-32
+      chain code, so a key-path spend does not reveal whether a tree exists.
 - [ ] Script path reuses BIP-341 (control block, Merkle proof) and BIP-342
       (tapscript), including `OP_SUCCESSx` and unknown public key types.
 - [ ] An unknown `scheme_id` or leaf version succeeds **only after** the
       commitment and, for a script path, the Merkle proof check out.
+- [ ] Every hook fires only on a value the output committed to. Anything the
+      spender alone chooses fails when unknown.
 - [ ] The witness layout from which the hook takes the pubkey and
       `script_root` is fixed now, since every later scheme inherits it,
       including kilobyte-sized post-quantum keys.
@@ -150,6 +154,9 @@ has nothing to build on. This is the state until A ships, not a separate path.
 - [ ] Wallet rules: never create v3 outputs on mainnet before activation, and
       never create an address for an inactive scheme. Whether and when
       `getnewaddress` moves from v2 to v3 by default.
+- [ ] Once tapscript has a post-quantum key type, wallets add a post-quantum
+      fallback leaf to v3 outputs by default, so that disabling elliptic-curve
+      signatures later would not freeze them.
 - [ ] Activation: method, height, notice period, and the testnet4 period
       before it.
 - [ ] An **Upgradability** section stating, for each consensus rule, what a
@@ -158,6 +165,8 @@ has nothing to build on. This is the state until A ships, not a separate path.
 Tests that must exist before activation:
 
 - [ ] Spending an existing output through every other `scheme_id` fails.
+- [ ] A revealed opening alone, or with any unknown value the spender
+      chooses, never spends an output.
 - [ ] Wrong pubkey, wrong `script_root`, wrong Merkle path and wrong tag each
       fail.
 - [ ] An unknown `scheme_id` or leaf version with a matching commitment
@@ -175,10 +184,14 @@ fork could add on top of it. A rule that rejects all unknown cases closes that
 door; leaving unknown cases valid at consensus and refused by policy keeps it
 open.
 
+A hook must also fire only on a value the output committed to. An opening is
+public once its owner broadcasts a spend, so a hook on anything the spender
+alone chooses lets whoever saw the opening spend the output without a
+signature.
+
 ## Open questions
 
 - Activation method: a fixed height with long notice, or miner signalling with
   a fallback height.
-- Whether v3 has a key path.
 - When wallets stop creating v2 addresses by default.
 - How to word the change for exchanges and other integrators.
