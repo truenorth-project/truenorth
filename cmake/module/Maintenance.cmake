@@ -23,7 +23,7 @@ function(add_maintenance_targets)
     return()
   endif()
 
-  foreach(target IN ITEMS bitcoin bitcoind bitcoin-node truenorth-qt truenorth-gui bitcoin-cli bitcoin-tx bitcoin-util bitcoin-wallet test_bitcoin bench_bitcoin)
+  foreach(target IN ITEMS truenorth truenorthd truenorth-node truenorth-qt truenorth-gui truenorth-cli truenorth-tx truenorth-util truenorth-wallet test_bitcoin bench_bitcoin)
     if(TARGET ${target})
       list(APPEND executables $<TARGET_FILE:${target}>)
     endif()
@@ -43,7 +43,7 @@ function(add_maintenance_targets)
 endfunction()
 
 function(add_windows_deploy_target)
-  if(MINGW AND TARGET bitcoin AND TARGET truenorth-qt AND TARGET bitcoind AND TARGET bitcoin-cli AND TARGET bitcoin-tx AND TARGET bitcoin-wallet AND TARGET bitcoin-util AND TARGET test_bitcoin)
+  if(MINGW AND TARGET truenorth AND TARGET truenorth-qt AND TARGET truenorthd AND TARGET truenorth-cli AND TARGET truenorth-tx AND TARGET truenorth-wallet AND TARGET truenorth-util AND TARGET test_bitcoin)
     find_program(MAKENSIS_EXECUTABLE makensis)
     if(NOT MAKENSIS_EXECUTABLE)
       add_custom_target(deploy
@@ -57,20 +57,20 @@ function(add_windows_deploy_target)
     include(GenerateSetupNsi)
     generate_setup_nsi()
     add_custom_command(
-      OUTPUT ${PROJECT_BINARY_DIR}/bitcoin-win64-setup.exe
+      OUTPUT ${PROJECT_BINARY_DIR}/truenorth-win64-setup.exe
       COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_BINARY_DIR}/release
-      COMMAND ${CMAKE_STRIP} $<TARGET_FILE:bitcoin> -o ${PROJECT_BINARY_DIR}/release/$<TARGET_FILE_NAME:bitcoin>
+      COMMAND ${CMAKE_STRIP} $<TARGET_FILE:truenorth> -o ${PROJECT_BINARY_DIR}/release/$<TARGET_FILE_NAME:truenorth>
       COMMAND ${CMAKE_STRIP} $<TARGET_FILE:truenorth-qt> -o ${PROJECT_BINARY_DIR}/release/$<TARGET_FILE_NAME:truenorth-qt>
-      COMMAND ${CMAKE_STRIP} $<TARGET_FILE:bitcoind> -o ${PROJECT_BINARY_DIR}/release/$<TARGET_FILE_NAME:bitcoind>
-      COMMAND ${CMAKE_STRIP} $<TARGET_FILE:bitcoin-cli> -o ${PROJECT_BINARY_DIR}/release/$<TARGET_FILE_NAME:bitcoin-cli>
-      COMMAND ${CMAKE_STRIP} $<TARGET_FILE:bitcoin-tx> -o ${PROJECT_BINARY_DIR}/release/$<TARGET_FILE_NAME:bitcoin-tx>
-      COMMAND ${CMAKE_STRIP} $<TARGET_FILE:bitcoin-wallet> -o ${PROJECT_BINARY_DIR}/release/$<TARGET_FILE_NAME:bitcoin-wallet>
-      COMMAND ${CMAKE_STRIP} $<TARGET_FILE:bitcoin-util> -o ${PROJECT_BINARY_DIR}/release/$<TARGET_FILE_NAME:bitcoin-util>
+      COMMAND ${CMAKE_STRIP} $<TARGET_FILE:truenorthd> -o ${PROJECT_BINARY_DIR}/release/$<TARGET_FILE_NAME:truenorthd>
+      COMMAND ${CMAKE_STRIP} $<TARGET_FILE:truenorth-cli> -o ${PROJECT_BINARY_DIR}/release/$<TARGET_FILE_NAME:truenorth-cli>
+      COMMAND ${CMAKE_STRIP} $<TARGET_FILE:truenorth-tx> -o ${PROJECT_BINARY_DIR}/release/$<TARGET_FILE_NAME:truenorth-tx>
+      COMMAND ${CMAKE_STRIP} $<TARGET_FILE:truenorth-wallet> -o ${PROJECT_BINARY_DIR}/release/$<TARGET_FILE_NAME:truenorth-wallet>
+      COMMAND ${CMAKE_STRIP} $<TARGET_FILE:truenorth-util> -o ${PROJECT_BINARY_DIR}/release/$<TARGET_FILE_NAME:truenorth-util>
       COMMAND ${CMAKE_STRIP} $<TARGET_FILE:test_bitcoin> -o ${PROJECT_BINARY_DIR}/release/$<TARGET_FILE_NAME:test_bitcoin>
-      COMMAND ${MAKENSIS_EXECUTABLE} -V2 ${PROJECT_BINARY_DIR}/bitcoin-win64-setup.nsi
+      COMMAND ${MAKENSIS_EXECUTABLE} -V2 ${PROJECT_BINARY_DIR}/truenorth-win64-setup.nsi
       VERBATIM
     )
-    add_custom_target(deploy DEPENDS ${PROJECT_BINARY_DIR}/bitcoin-win64-setup.exe)
+    add_custom_target(deploy DEPENDS ${PROJECT_BINARY_DIR}/truenorth-win64-setup.exe)
   endif()
 endfunction()
 

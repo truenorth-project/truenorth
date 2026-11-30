@@ -16,6 +16,7 @@ BINARIES = [
 'bin/truenorth-tx',
 'bin/truenorth-wallet',
 'bin/truenorth-util',
+'bin/truenorth-qt',
 ]
 
 parser = argparse.ArgumentParser(
