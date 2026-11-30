@@ -7,9 +7,17 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to build (e.g. v30.2.0-tn3-soft-launch)'
+        description: 'Tag to build (e.g. v30.5.5), or a branch for a test build'
         required: true
         type: string
+      publish:
+        # Off: a test build. Everything is built and smoke-tested and the
+        # archives are kept as workflow artifacts, but nothing is uploaded
+        # to a GitHub Release. Tag pushes always publish.
+        description: 'Upload the archives to the GitHub Release for this tag'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -243,9 +251,13 @@ jobs:
           echo "--- version must match the tag ---"
           VER="$(./build/bin/truenorthd -version | head -1)"
           echo "$VER"
-          case "$VER" in
-            *"${TAG#v}"*) echo "OK: reports ${TAG#v}" ;;
-            *) echo "FAIL: version does not contain ${TAG#v}. CLIENT_VERSION_* in CMakeLists.txt is stale."; exit 1 ;;
+          case "$TAG" in
+            v*)
+              case "$VER" in
+                *"${TAG#v}"*) echo "OK: reports ${TAG#v}" ;;
+                *) echo "FAIL: version does not contain ${TAG#v}. CLIENT_VERSION_* in CMakeLists.txt is stale."; exit 1 ;;
+              esac ;;
+            *) echo "SKIP: $TAG is not a tag (test build)" ;;
           esac
 
           echo "--- mainnet genesis must load (regtest above does not test it) ---"
@@ -356,19 +368,28 @@ jobs:
           ls -la "${STAGE}.zip" "${STAGE}.zip.sha256"
           cat "${STAGE}.zip.sha256"
 
+      - name: Keep archives as workflow artifacts (test build)
+        if: github.event_name != 'push' && !inputs.publish
+        uses: actions/upload-artifact@v4
+        with:
+          name: truenorth-${{ matrix.platform }}
+          path: truenorth-*-${{ matrix.platform }}.*
+          retention-days: 14
+
       - name: Attest build provenance (native)
-        if: matrix.host == ''
+        if: matrix.host == '' && (github.event_name == 'push' || inputs.publish)
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: truenorth-*-${{ matrix.platform }}.tar.gz
 
       - name: Attest build provenance (cross-compile)
-        if: matrix.host != ''
+        if: matrix.host != '' && (github.event_name == 'push' || inputs.publish)
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: truenorth-*-${{ matrix.platform }}.zip
 
       - name: Upload to GitHub Release
+        if: github.event_name == 'push' || inputs.publish
         # ncipollo/release-action handles existing releases via allowUpdates,
         # avoiding the "tag_name already_exists" PATCH failure that
         # softprops/action-gh-release@v2 hits on re-runs against an existing
@@ -393,3 +414,208 @@ jobs:
           # platform trips artifactErrorsFailBuild -- the non-matching pattern
           # fails the whole upload. Ternary keeps that safety net intact.
           artifacts: ${{ matrix.host && format('truenorth-*-{0}.zip,truenorth-*-{0}.zip.sha256', matrix.platform) || format('truenorth-*-{0}.tar.gz,truenorth-*-{0}.tar.gz.sha256', matrix.platform) }}
+
+  # The GUI, truenorth-qt, in its own archives: truenorth-<tag>-<platform>-gui.
+  # Qt is built from depends as static libraries on every platform, so the
+  # GUI needs no Qt installed and, on macOS, links only system libraries.
+  # A separate job keeps the daemon, cli and miner archives above unchanged,
+  # and a GUI failure cannot hold them up. The depends output is cached; a
+  # cold build with Qt takes well over an hour.
+  gui:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+            host: x86_64-pc-linux-gnu
+            jobs: 4
+            ext: tar.gz
+          - os: macos-latest
+            platform: macos-arm64
+            host: arm64-apple-darwin
+            jobs: 3
+            ext: zip
+          - os: ubuntu-24.04
+            platform: windows-x86_64
+            host: x86_64-w64-mingw32
+            jobs: 4
+            ext: zip
+    name: Build GUI ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 1
+
+      - name: Resolve tag name
+        id: tag
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Building tag: $TAG"
+
+      - name: Install build tools (Linux runners)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          # depends/README.md: the GUI packages need bison, ninja and python3.
+          sudo apt-get install -y -qq \
+              build-essential cmake pkg-config curl patch \
+              bison ninja-build python3 xz-utils zip
+          if [ "${{ matrix.host }}" = "x86_64-w64-mingw32" ]; then
+              sudo apt-get install -y -qq g++-mingw-w64-x86-64-posix
+              sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+              sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
+          fi
+
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        # gmake, not the system make: GNU Make 3.81 hands the Qt build a bare
+        # -j that ninja rejects (depends/README.md).
+        run: brew install --quiet cmake make ninja
+
+      - name: Restore depends cache
+        uses: actions/cache@v4
+        with:
+          path: depends/${{ matrix.host }}
+          key: depends-gui-${{ matrix.host }}-${{ hashFiles('depends/packages/*.mk', 'depends/patches/**', format('depends/hosts/{0}.mk', runner.os == 'macOS' && 'darwin' || (matrix.host == 'x86_64-w64-mingw32' && 'mingw32' || 'linux'))) }}
+          restore-keys: |
+            depends-gui-${{ matrix.host }}-
+
+      - name: Build depends with Qt
+        run: |
+          OPTS=( HOST=${{ matrix.host }} NO_UPNP=1 NO_NATPMP=1 NO_ZMQ=1 NO_USDT=1 )
+          if [ "$RUNNER_OS" = "macOS" ]; then
+              # Native build: use the runner's SDK rather than the extracted
+              # Xcode SDK that cross builds expect under depends/SDKs, and
+              # Xcode's binutils rather than the llvm-* names darwin.mk looks
+              # up, which a stock runner does not have on PATH (Homebrew LLVM
+              # is deliberately not used; see Configure (native) in the build job).
+              gmake -C depends -j${{ matrix.jobs }} "${OPTS[@]}" \
+                    OSX_SDK="$(xcrun --show-sdk-path)" \
+                    darwin_AR="$(xcrun -f ar)" darwin_RANLIB="$(xcrun -f ranlib)" \
+                    darwin_NM="$(xcrun -f nm)" darwin_STRIP="$(xcrun -f strip)" \
+                    darwin_OBJDUMP="$(xcrun -f objdump)" darwin_DSYMUTIL="$(xcrun -f dsymutil)"
+          else
+              make -C depends -j${{ matrix.jobs }} "${OPTS[@]}"
+          fi
+
+      - name: Configure
+        run: |
+          cmake -B build \
+                --toolchain depends/${{ matrix.host }}/toolchain.cmake \
+                -DCMAKE_BUILD_TYPE=Release -DENABLE_IPC=OFF \
+                -DBUILD_GUI=ON -DBUILD_TESTS=OFF -DBUILD_BENCH=OFF
+
+      - name: Build truenorth-qt
+        run: cmake --build build --parallel ${{ matrix.jobs }} --target truenorth-qt
+
+      - name: Smoke test
+        if: matrix.host != 'x86_64-w64-mingw32'
+        run: |
+          TAG="${{ steps.tag.outputs.tag }}"
+          # The minimal platform plugin is linked in (src/qt/CMakeLists.txt),
+          # so this runs without a display.
+          VER="$(QT_QPA_PLATFORM=minimal ./build/bin/truenorth-qt -version | head -1)"
+          echo "$VER"
+          case "$TAG" in
+            v*)
+              case "$VER" in
+                *"${TAG#v}"*) echo "OK: reports ${TAG#v}" ;;
+                *) echo "FAIL: version does not contain ${TAG#v}"; exit 1 ;;
+              esac ;;
+            *) echo "SKIP: $TAG is not a tag (test build)" ;;
+          esac
+          if [ "$RUNNER_OS" = "Linux" ]; then
+              if readelf -n ./build/bin/truenorth-qt | grep -q 'x86-64-v[234]'; then
+                  echo "FAIL: truenorth-qt needs a newer CPU than baseline x86-64"
+                  exit 1
+              fi
+              echo "OK: baseline x86-64"
+              echo "--- shared libraries (for the record) ---"
+              ldd ./build/bin/truenorth-qt
+          fi
+          if [ "$RUNNER_OS" = "macOS" ]; then
+              if otool -L ./build/bin/truenorth-qt | tail -n +2 | grep -vE '^[[:space:]]+/(usr/lib|System/Library)/'; then
+                  echo "FAIL: truenorth-qt links a library outside the base system (above)."
+                  exit 1
+              fi
+              MINOS=$(otool -l ./build/bin/truenorth-qt | awk '/LC_BUILD_VERSION/{f=1} f && $1=="minos"{print $2; exit}')
+              if [ "$MINOS" != "13.0" ]; then
+                  echo "FAIL: truenorth-qt has minos=$MINOS, expected 13.0"
+                  exit 1
+              fi
+              echo "OK: system libraries only, minos 13.0"
+          fi
+
+      - name: Package
+        run: |
+          TAG="${{ steps.tag.outputs.tag }}"
+          STAGE="truenorth-${TAG}-${{ matrix.platform }}-gui"
+          case "${{ matrix.platform }}" in
+            linux-x86_64)
+              strip build/bin/truenorth-qt
+              mkdir -p "${STAGE}/bin"
+              cp build/bin/truenorth-qt "${STAGE}/bin/"
+              cp README.md COPYING "${STAGE}/"
+              tar czf "${STAGE}.tar.gz" "${STAGE}"
+              ;;
+            windows-x86_64)
+              ${{ matrix.host }}-strip build/bin/truenorth-qt.exe
+              mkdir -p "${STAGE}"
+              cp build/bin/truenorth-qt.exe README.md COPYING "${STAGE}/"
+              zip -r "${STAGE}.zip" "${STAGE}"
+              ;;
+            macos-arm64)
+              # Configure wrote TrueNorth-Qt.app/Contents (Info.plist, icon);
+              # put the stripped binary in it under the bundle's executable
+              # name, then sign ad hoc, which Apple silicon requires to run.
+              APP=build/TrueNorth-Qt.app
+              cmake --install build --component truenorth-qt --prefix "$APP/Contents/MacOS" --strip
+              mv "$APP/Contents/MacOS/bin/truenorth-qt" "$APP/Contents/MacOS/TrueNorth-Qt"
+              rm -rf "$APP/Contents/MacOS/bin" "$APP/Contents/MacOS/share"
+              codesign --force --deep --sign - "$APP"
+              codesign --verify --verbose "$APP"
+              mkdir -p "${STAGE}"
+              cp -R "$APP" README.md COPYING "${STAGE}/"
+              ditto -c -k --keepParent "${STAGE}" "${STAGE}.zip"
+              ;;
+          esac
+          sha256sum "${STAGE}.${{ matrix.ext }}" > "${STAGE}.${{ matrix.ext }}.sha256" 2>/dev/null \
+            || shasum -a 256 "${STAGE}.${{ matrix.ext }}" > "${STAGE}.${{ matrix.ext }}.sha256"
+          ls -la "${STAGE}.${{ matrix.ext }}"
+          cat "${STAGE}.${{ matrix.ext }}.sha256"
+
+      - name: Keep archives as workflow artifacts (test build)
+        if: github.event_name != 'push' && !inputs.publish
+        uses: actions/upload-artifact@v4
+        with:
+          name: truenorth-${{ matrix.platform }}-gui
+          path: truenorth-*-${{ matrix.platform }}-gui.*
+          retention-days: 14
+
+      - name: Attest build provenance
+        if: github.event_name == 'push' || inputs.publish
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: truenorth-*-${{ matrix.platform }}-gui.${{ matrix.ext }}
+
+      - name: Upload to GitHub Release
+        if: github.event_name == 'push' || inputs.publish
+        uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ steps.tag.outputs.tag }}
+          name: ${{ steps.tag.outputs.tag }}
+          generateReleaseNotes: true
+          allowUpdates: true
+          omitBodyDuringUpdate: true
+          artifactErrorsFailBuild: true
+          replacesArtifacts: true
+          prerelease: ${{ contains(steps.tag.outputs.tag, 'rc') || contains(steps.tag.outputs.tag, 'pre') }}
+          makeLatest: true
+          artifacts: ${{ format('truenorth-*-{0}-gui.{1},truenorth-*-{0}-gui.{1}.sha256', matrix.platform, matrix.ext) }}

@@ -55,20 +55,39 @@ history stays consistent.
 Releases are built by GitHub Actions from the tagged source, not on a
 maintainer's machine. There is no Guix build, no multi-builder signature
 plurality, and no detached codesigning step. Pushing a `v*` tag triggers
-`.github/workflows/release.yml`, which can also be run manually against an
-existing tag via `workflow_dispatch`.
+`.github/workflows/release.yml`, which can also be run manually from the
+Actions tab via `workflow_dispatch`.
 
-The matrix produces three platforms:
+The `build` job produces the daemon, `truenorth-cli` and the miner on three
+platforms:
 
 | Platform | Runner | Built via |
 |----------|--------|-----------|
-| `linux-x86_64` | `ubuntu-latest` | native |
+| `linux-x86_64` | `ubuntu-24.04` | native |
 | `macos-arm64` | `macos-latest` | native |
-| `windows-x86_64` | `ubuntu-latest` | cross-compiled, `x86_64-w64-mingw32` |
+| `windows-x86_64` | `ubuntu-24.04` | cross-compiled, `x86_64-w64-mingw32` |
 
 Each job archives `truenorth-<tag>-<platform>.tar.gz` (`.zip` on Windows)
 with a `.sha256` beside it, attaches a build provenance attestation binding
 the archive to the workflow run and commit, and uploads to the release.
+
+The `gui` job builds `truenorth-qt` on the same three platforms, with Qt and
+its other dependencies built from `depends` as static libraries, so the GUI
+needs no Qt installed and the macOS app links only system libraries. Each
+platform gets its own archive, `truenorth-<tag>-<platform>-gui.tar.gz` on
+Linux and `.zip` on macOS (an ad hoc signed `TrueNorth-Qt.app`) and Windows,
+with the same `.sha256`, attestation and upload. The depends output is
+cached; when `depends/` changes, the first build takes well over an hour.
+A GUI failure does not stop the `build` job's archives.
+
+### Test builds
+
+A manual run with **publish** left unticked is a test build: it accepts a
+branch as well as a tag, builds and smoke-tests everything, skips the
+version-against-tag check when given a branch, and keeps the archives as
+workflow artifacts for 14 days instead of uploading them. Use it before a
+release that changes the workflow or `depends/`. Tick **publish** only to
+rebuild and upload an existing release; tag pushes always publish.
 
 **The builds are not reproducible.** Neither the provenance attestation nor
 the GPG signature lets anyone recompile the tag and confirm it yields the
