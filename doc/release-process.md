@@ -63,9 +63,18 @@ platforms:
 
 | Platform | Runner | Built via |
 |----------|--------|-----------|
-| `linux-x86_64` | `ubuntu-24.04` | native |
+| `linux-x86_64` | `ubuntu-24.04`, in an `ubuntu:22.04` container | `depends`, `x86_64-pc-linux-gnu` |
 | `macos-arm64` | `macos-latest` | native |
 | `windows-x86_64` | `ubuntu-24.04` | cross-compiled, `x86_64-w64-mingw32` |
+
+The Linux binaries run on any x86-64 Linux with glibc 2.35 or newer
+(Ubuntu 22.04, Debian 12 and later) with no packages installed. They are
+built against the container's glibc, which sets that floor, and libevent,
+SQLite, libnuma and libstdc++ are linked statically. The smoke test fails
+the job if a binary needs a newer glibc symbol or a shared library outside
+the base system (`contrib/devtools/check-linux-portable.sh`), or if NUMA
+support was not built in. Moving the container to a newer Ubuntu raises
+the floor; change the `2.35` in the workflow only together with the README.
 
 Each job archives `truenorth-<tag>-<platform>.tar.gz` (`.zip` on Windows)
 with a `.sha256` beside it, attaches a build provenance attestation binding
@@ -73,7 +82,9 @@ the archive to the workflow run and commit, and uploads to the release.
 
 The `gui` job builds `truenorth-qt` on the same three platforms, with Qt and
 its other dependencies built from `depends` as static libraries, so the GUI
-needs no Qt installed and the macOS app links only system libraries. Each
+needs no Qt installed and the macOS app links only system libraries. On
+Linux it is built in the same container, and needs glibc 2.35 plus the X11
+and font libraries every desktop has. Each
 platform gets its own archive, `truenorth-<tag>-<platform>-gui.tar.gz` on
 Linux and `.zip` on macOS (an ad hoc signed `TrueNorth-Qt.app`) and Windows,
 with the same `.sha256`, attestation and upload. The depends output is

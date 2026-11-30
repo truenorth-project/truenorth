@@ -38,13 +38,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Pinned, not ubuntu-latest: the 26.04 image's GCC builds for
-          # x86-64-v3 (AVX2, BMI2), and v30.5.4's first Linux build would
-          # not start on older CPUs or VMs that hide AVX2. The smoke test
-          # below fails the job if that happens again.
+          # Linux is built inside an Ubuntu 22.04 container, from depends,
+          # so the archive runs on any x86-64 Linux with glibc 2.35 or newer
+          # (Ubuntu 22.04, Debian 12 and later) with no packages installed:
+          # the binaries need a glibc no newer than the one they were built
+          # against, and libevent, SQLite, libnuma and libstdc++ are linked
+          # in. The smoke test enforces both. The runner is pinned, not
+          # ubuntu-latest, and the smoke test also checks that the binaries
+          # need no more than baseline x86-64: the 26.04 image's GCC built
+          # for x86-64-v3 (AVX2, BMI2), and v30.5.4's first Linux build would
+          # not start on older CPUs or VMs that hide AVX2.
           - os: ubuntu-24.04
+            container: ubuntu:22.04
             platform: linux-x86_64
+            host: x86_64-pc-linux-gnu
             jobs: 4
+            ext: tar.gz
           # macOS arm64 (Apple Silicon). GitHub Actions is free for public
           # repos at all runner tiers, so the 10x billing tier on
           # macos-latest is not a cost concern here. Bounded -j (3) keeps
@@ -52,6 +61,7 @@ jobs:
           - os: macos-latest
             platform: macos-arm64
             jobs: 3
+            ext: tar.gz
           # Windows binaries are cross-compiled from Linux using mingw-w64
           # via the depends system. Same runner tier as native Linux
           # (Linux runners are 1x). The depends build (Boost + libevent +
@@ -62,11 +72,32 @@ jobs:
             platform: windows-x86_64
             jobs: 4
             host: x86_64-w64-mingw32
+            ext: zip
     name: Build ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
+    # Empty for macOS and Windows, which run directly on the runner.
+    container: ${{ matrix.container }}
     timeout-minutes: 45
 
     steps:
+      # Before checkout, so actions/checkout finds git and makes a real
+      # clone. The container runs as root and has no sudo.
+      - name: Install build tools (Linux, Ubuntu 22.04 container)
+        if: matrix.platform == 'linux-x86_64'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          # gcc-12, Debian 12's compiler, rather than 22.04's default GCC
+          # 11. libstdc++ is linked statically (Configure below), so the
+          # newer compiler does not raise the libstdc++ the binaries need.
+          # libnuma-dev for its static libnuma.a.
+          apt-get install -y -qq --no-install-recommends \
+              build-essential gcc-12 g++-12 cmake pkg-config \
+              ca-certificates curl git patch xz-utils python3 \
+              automake autoconf libtool \
+              libnuma-dev
+
       - name: Checkout tag
         uses: actions/checkout@v4
         with:
@@ -79,16 +110,6 @@ jobs:
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Building tag: $TAG"
-
-      - name: Install apt deps (native Linux)
-        if: matrix.os == 'ubuntu-24.04' && matrix.host == ''
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq \
-              build-essential cmake pkg-config \
-              libboost-dev libevent-dev libsqlite3-dev \
-              libnuma-dev \
-              ccache
 
       - name: Install brew deps (macOS)
         if: matrix.os == 'macos-latest'
@@ -124,30 +145,37 @@ jobs:
           sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
           sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
 
-      - name: Restore depends cache (cross-compile only)
+      - name: Restore depends cache (Linux and Windows)
         if: matrix.host != ''
         uses: actions/cache@v4
         with:
           path: depends/${{ matrix.host }}
           # Rebuild depends only when its inputs change. depends/packages/
           # holds one .mk per third-party dep (boost, libevent, sqlite,
-          # ...); depends/hosts/${{ matrix.host }}.mk holds the toolchain
-          # tuple. Hashing both catches version bumps and toolchain
-          # changes without over-invalidating on unrelated repo edits.
-          key: depends-${{ matrix.host }}-${{ hashFiles('depends/packages/*.mk', format('depends/hosts/{0}.mk', matrix.host)) }}
+          # ...); depends/hosts/ holds the per-OS toolchain settings.
+          # Hashing both catches version bumps and toolchain changes
+          # without over-invalidating on unrelated repo edits. The
+          # container is in the key because Linux depends is built with
+          # its compiler.
+          key: depends-${{ matrix.host }}-${{ matrix.container || 'runner' }}-${{ hashFiles('depends/packages/*.mk', 'depends/patches/**', format('depends/hosts/{0}.mk', matrix.host == 'x86_64-w64-mingw32' && 'mingw32' || 'linux')) }}
           restore-keys: |
-            depends-${{ matrix.host }}-
+            depends-${{ matrix.host }}-${{ matrix.container || 'runner' }}-
 
-      - name: Prime depends (cross-compile only)
+      - name: Prime depends (Linux and Windows)
         if: matrix.host != ''
         run: |
           # Builds Boost, libevent, sqlite3 and other deps as static
-          # libraries targeting Windows, and writes
+          # libraries for the target, and writes
           # depends/${{ matrix.host }}/toolchain.cmake for cmake to pick
-          # up. Skips wallet-optional stacks (Qt GUI, upnp, natpmp, zmq)
-          # since our release binaries don't ship them.
-          make -C depends HOST=${{ matrix.host }} -j${{ matrix.jobs }} \
-               NO_QT=1 NO_UPNP=1 NO_NATPMP=1 NO_ZMQ=1 NO_USDT=1
+          # up. Skips stacks our release binaries do not ship: the Qt GUI
+          # (the gui job builds it), upnp, natpmp, zmq, and capnp for the
+          # multiprocess binaries (ENABLE_IPC=OFF).
+          OPTS=( HOST=${{ matrix.host }} NO_QT=1 NO_UPNP=1 NO_NATPMP=1 NO_ZMQ=1 NO_USDT=1 NO_IPC=1 )
+          if [ "${{ matrix.platform }}" = "linux-x86_64" ]; then
+              # depends/hosts/linux.mk defaults to plain gcc/g++ (GCC 11 here).
+              OPTS+=( x86_64_linux_CC="gcc-12 -m64" x86_64_linux_CXX="g++-12 -m64" )
+          fi
+          make -C depends -j${{ matrix.jobs }} "${OPTS[@]}"
 
       - name: Restore ccache
         uses: actions/cache@v4
@@ -182,42 +210,46 @@ jobs:
           fi
           cmake -B build "${ARGS[@]}"
 
-      - name: Configure (cross-compile)
+      - name: Configure (depends)
         if: matrix.host != ''
-        env:
-          CCACHE_DIR: ${{ github.workspace }}/../.ccache
         run: |
           # The depends system wrote a cmake toolchain file pointing at the
-          # mingw-w64 compilers and the static deps we just built. That
-          # toolchain sets CMAKE_SYSTEM_NAME=Windows, so binaries land as
+          # target's compilers and the static deps we just built. For
+          # Windows it sets CMAKE_SYSTEM_NAME=Windows, so binaries land as
           # .exe files and Bitcoin Core's cmake picks the Windows code paths.
-          cmake -B build \
-                --toolchain depends/${{ matrix.host }}/toolchain.cmake \
-                -DCMAKE_BUILD_TYPE=Release -DENABLE_IPC=OFF
+          ARGS=( --toolchain depends/${{ matrix.host }}/toolchain.cmake
+                 -DCMAKE_BUILD_TYPE=Release -DENABLE_IPC=OFF )
+          if [ "${{ matrix.platform }}" = "linux-x86_64" ]; then
+              # libnuma is not in depends, and the toolchain file confines
+              # find_library to the depends prefix, so name the container's
+              # static archive. -static-libstdc++ as in Bitcoin Core's Guix
+              # builds (contrib/guix/libexec/build.sh); linux.mk sets no
+              # LDFLAGS of its own for this to replace.
+              ARGS+=( -DNUMA_LIBRARY=/usr/lib/x86_64-linux-gnu/libnuma.a
+                      -DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ )
+          fi
+          cmake -B build "${ARGS[@]}"
 
       - name: Build (bounded parallelism)
         run: |
           cmake --build build --parallel ${{ matrix.jobs }} \
                 --target truenorthd truenorth-cli truenorth-miner
 
-      - name: Strip release symbols (native)
-        if: matrix.host == ''
+      - name: Strip release symbols
         run: |
-          strip build/bin/truenorthd build/bin/truenorth-cli build/bin/truenorth-miner || true
+          if [ "${{ matrix.platform }}" = "windows-x86_64" ]; then
+              # mingw-w64's cross strip; targets .exe files.
+              ${{ matrix.host }}-strip \
+                  build/bin/truenorthd.exe \
+                  build/bin/truenorth-cli.exe \
+                  build/bin/truenorth-miner.exe || true
+          else
+              strip build/bin/truenorthd build/bin/truenorth-cli build/bin/truenorth-miner || true
+          fi
           ls -la build/bin/
 
-      - name: Strip release symbols (cross-compile)
-        if: matrix.host != ''
-        run: |
-          # mingw-w64-x86_64-strip is the cross strip tool; targets .exe files.
-          ${{ matrix.host }}-strip \
-              build/bin/truenorthd.exe \
-              build/bin/truenorth-cli.exe \
-              build/bin/truenorth-miner.exe || true
-          ls -la build/bin/
-
-      - name: Smoke test (native only)
-        if: matrix.host == ''
+      - name: Smoke test (Linux and macOS)
+        if: matrix.platform != 'windows-x86_64'
         timeout-minutes: 5
         run: |
           DD=$(mktemp -d)
@@ -303,13 +335,19 @@ jobs:
               done
               echo "OK: baseline x86-64"
 
-              echo "--- miner must be linked against libnuma ---"
-              if ldd ./build/bin/truenorth-miner | grep -q 'libnuma\.so'; then
-                  echo "OK: libnuma linked"
+              echo "--- binaries must run on glibc 2.35 with nothing else installed ---"
+              contrib/devtools/check-linux-portable.sh 2.35 \
+                  ./build/bin/truenorthd ./build/bin/truenorth-cli ./build/bin/truenorth-miner
+
+              # libnuma is linked statically now, so ldd cannot show it.
+              # Configure fails outright when WITH_NUMA is on and libnuma is
+              # missing; this confirms it was the static archive it used.
+              echo "--- NUMA support must be built in ---"
+              if grep -q '^NUMA_LIBRARY:FILEPATH=.*libnuma\.a$' build/CMakeCache.txt; then
+                  echo "OK: libnuma linked statically"
               else
-                  echo "FAIL: truenorth-miner is not linked against libnuma."
-                  echo "NUMA is compiled out, costing multi-socket miners throughput."
-                  echo "Install libnuma-dev in the apt step above."
+                  echo "FAIL: NUMA_LIBRARY is not libnuma.a:"
+                  grep '^NUMA_LIBRARY' build/CMakeCache.txt || echo "(not set)"
                   exit 1
               fi
           fi
@@ -331,8 +369,8 @@ jobs:
           fi
           [ "$COUNT" = "1" ] || { echo "FAIL: smoke produced $COUNT blocks"; exit 1; }
 
-      - name: Package tarball (native)
-        if: matrix.host == ''
+      - name: Package tarball (Linux and macOS)
+        if: matrix.ext == 'tar.gz'
         id: package_native
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
@@ -352,7 +390,7 @@ jobs:
           cat "${STAGE}.tar.gz.sha256"
 
       - name: Package zip (Windows cross-compile)
-        if: matrix.host != ''
+        if: matrix.ext == 'zip'
         id: package_zip
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
@@ -376,17 +414,11 @@ jobs:
           path: truenorth-*-${{ matrix.platform }}.*
           retention-days: 14
 
-      - name: Attest build provenance (native)
-        if: matrix.host == '' && (github.event_name == 'push' || inputs.publish)
+      - name: Attest build provenance
+        if: github.event_name == 'push' || inputs.publish
         uses: actions/attest-build-provenance@v2
         with:
-          subject-path: truenorth-*-${{ matrix.platform }}.tar.gz
-
-      - name: Attest build provenance (cross-compile)
-        if: matrix.host != '' && (github.event_name == 'push' || inputs.publish)
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: truenorth-*-${{ matrix.platform }}.zip
+          subject-path: truenorth-*-${{ matrix.platform }}.${{ matrix.ext }}
 
       - name: Upload to GitHub Release
         if: github.event_name == 'push' || inputs.publish
@@ -409,15 +441,17 @@ jobs:
           # in prerelease.
           prerelease: ${{ contains(steps.tag.outputs.tag, 'rc') || contains(steps.tag.outputs.tag, 'pre') }}
           makeLatest: true
-          # Per-platform artifact extension: Windows cross-compile produces .zip,
-          # native Linux/macOS produce .tar.gz. Passing both patterns to every
+          # Per-platform artifact extension (matrix.ext): Windows produces
+          # .zip, Linux and macOS .tar.gz. Passing both patterns to every
           # platform trips artifactErrorsFailBuild -- the non-matching pattern
-          # fails the whole upload. Ternary keeps that safety net intact.
-          artifacts: ${{ matrix.host && format('truenorth-*-{0}.zip,truenorth-*-{0}.zip.sha256', matrix.platform) || format('truenorth-*-{0}.tar.gz,truenorth-*-{0}.tar.gz.sha256', matrix.platform) }}
+          # fails the whole upload.
+          artifacts: ${{ format('truenorth-*-{0}.{1},truenorth-*-{0}.{1}.sha256', matrix.platform, matrix.ext) }}
 
   # The GUI, truenorth-qt, in its own archives: truenorth-<tag>-<platform>-gui.
   # Qt is built from depends as static libraries on every platform, so the
-  # GUI needs no Qt installed and, on macOS, links only system libraries.
+  # GUI needs no Qt installed and, on macOS, links only system libraries. On
+  # Linux it is built like the daemon above, in an Ubuntu 22.04 container,
+  # and needs glibc 2.35 plus the X11 and font libraries every desktop has.
   # A separate job keeps the daemon, cli and miner archives above unchanged,
   # and a GUI failure cannot hold them up. The depends output is cached; a
   # cold build with Qt takes well over an hour.
@@ -427,6 +461,7 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
+            container: ubuntu:22.04
             platform: linux-x86_64
             host: x86_64-pc-linux-gnu
             jobs: 4
@@ -443,9 +478,24 @@ jobs:
             ext: zip
     name: Build GUI ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
     timeout-minutes: 240
 
     steps:
+      # As in the build job: before checkout, as root, no sudo.
+      - name: Install build tools (Linux, Ubuntu 22.04 container)
+        if: matrix.platform == 'linux-x86_64'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          # depends/README.md: the GUI packages need bison, ninja and python3.
+          apt-get install -y -qq --no-install-recommends \
+              build-essential gcc-12 g++-12 cmake pkg-config \
+              ca-certificates curl git patch xz-utils python3 \
+              bison ninja-build \
+              libnuma-dev
+
       - name: Checkout tag
         uses: actions/checkout@v4
         with:
@@ -459,19 +509,17 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Building tag: $TAG"
 
-      - name: Install build tools (Linux runners)
-        if: runner.os == 'Linux'
+      - name: Install build tools (Windows cross-compile)
+        if: matrix.platform == 'windows-x86_64'
         run: |
           sudo apt-get update -qq
           # depends/README.md: the GUI packages need bison, ninja and python3.
           sudo apt-get install -y -qq \
               build-essential cmake pkg-config curl patch \
-              bison ninja-build python3 xz-utils zip
-          if [ "${{ matrix.host }}" = "x86_64-w64-mingw32" ]; then
-              sudo apt-get install -y -qq g++-mingw-w64-x86-64-posix
-              sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
-              sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
-          fi
+              bison ninja-build python3 xz-utils zip \
+              g++-mingw-w64-x86-64-posix
+          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+          sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
 
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
@@ -483,13 +531,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: depends/${{ matrix.host }}
-          key: depends-gui-${{ matrix.host }}-${{ hashFiles('depends/packages/*.mk', 'depends/patches/**', format('depends/hosts/{0}.mk', runner.os == 'macOS' && 'darwin' || (matrix.host == 'x86_64-w64-mingw32' && 'mingw32' || 'linux'))) }}
+          key: depends-gui-${{ matrix.host }}-${{ matrix.container || 'runner' }}-${{ hashFiles('depends/packages/*.mk', 'depends/patches/**', format('depends/hosts/{0}.mk', runner.os == 'macOS' && 'darwin' || (matrix.host == 'x86_64-w64-mingw32' && 'mingw32' || 'linux'))) }}
           restore-keys: |
-            depends-gui-${{ matrix.host }}-
+            depends-gui-${{ matrix.host }}-${{ matrix.container || 'runner' }}-
 
       - name: Build depends with Qt
         run: |
-          OPTS=( HOST=${{ matrix.host }} NO_UPNP=1 NO_NATPMP=1 NO_ZMQ=1 NO_USDT=1 )
+          OPTS=( HOST=${{ matrix.host }} NO_UPNP=1 NO_NATPMP=1 NO_ZMQ=1 NO_USDT=1 NO_IPC=1 )
           if [ "$RUNNER_OS" = "macOS" ]; then
               # Native build: use the runner's SDK rather than the extracted
               # Xcode SDK that cross builds expect under depends/SDKs, and
@@ -502,18 +550,41 @@ jobs:
                     darwin_NM="$(xcrun -f nm)" darwin_STRIP="$(xcrun -f strip)" \
                     darwin_OBJDUMP="$(xcrun -f objdump)" darwin_DSYMUTIL="$(xcrun -f dsymutil)"
           else
+              if [ "${{ matrix.platform }}" = "linux-x86_64" ]; then
+                  OPTS+=( x86_64_linux_CC="gcc-12 -m64" x86_64_linux_CXX="g++-12 -m64" )
+              fi
               make -C depends -j${{ matrix.jobs }} "${OPTS[@]}"
           fi
 
       - name: Configure
         run: |
-          cmake -B build \
-                --toolchain depends/${{ matrix.host }}/toolchain.cmake \
-                -DCMAKE_BUILD_TYPE=Release -DENABLE_IPC=OFF \
-                -DBUILD_GUI=ON -DBUILD_TESTS=OFF -DBUILD_BENCH=OFF
+          ARGS=( --toolchain depends/${{ matrix.host }}/toolchain.cmake
+                 -DCMAKE_BUILD_TYPE=Release -DENABLE_IPC=OFF
+                 -DBUILD_GUI=ON -DBUILD_TESTS=OFF -DBUILD_BENCH=OFF )
+          if [ "${{ matrix.platform }}" = "linux-x86_64" ]; then
+              # See Configure (depends) in the build job.
+              ARGS+=( -DNUMA_LIBRARY=/usr/lib/x86_64-linux-gnu/libnuma.a
+                      -DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ )
+          fi
+          cmake -B build "${ARGS[@]}"
 
       - name: Build truenorth-qt
         run: cmake --build build --parallel ${{ matrix.jobs }} --target truenorth-qt
+
+      # After the build, so the linker cannot pick them up: the system X11
+      # and font libraries truenorth-qt loads at run time, which a bare
+      # container lacks and any Linux desktop has (the --gui list in
+      # contrib/devtools/check-linux-portable.sh).
+      - name: Install GUI runtime libraries (Linux, for the smoke test)
+        if: matrix.platform == 'linux-x86_64'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get install -y -qq --no-install-recommends \
+              libfontconfig1 libfreetype6 libxkbcommon0 libxkbcommon-x11-0 \
+              libxcb1 libxcb-icccm4 libxcb-image0 libxcb-shm0 libxcb-keysyms1 \
+              libxcb-randr0 libxcb-render-util0 libxcb-render0 libxcb-shape0 \
+              libxcb-sync1 libxcb-xfixes0 libxcb-xkb1
 
       - name: Smoke test
         if: matrix.host != 'x86_64-w64-mingw32'
@@ -537,8 +608,11 @@ jobs:
                   exit 1
               fi
               echo "OK: baseline x86-64"
-              echo "--- shared libraries (for the record) ---"
-              ldd ./build/bin/truenorth-qt
+              contrib/devtools/check-linux-portable.sh --gui 2.35 ./build/bin/truenorth-qt
+              if ! grep -q '^NUMA_LIBRARY:FILEPATH=.*libnuma\.a$' build/CMakeCache.txt; then
+                  echo "FAIL: NUMA_LIBRARY is not libnuma.a"
+                  exit 1
+              fi
           fi
           if [ "$RUNNER_OS" = "macOS" ]; then
               if otool -L ./build/bin/truenorth-qt | tail -n +2 | grep -vE '^[[:space:]]+/(usr/lib|System/Library)/'; then
