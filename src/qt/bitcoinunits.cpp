@@ -10,7 +10,8 @@
 
 #include <cassert>
 
-static constexpr auto MAX_DIGITS_BTC = 16;
+// MAX_MONEY is 10,000,000,000 NORTH, which is 1,000,000,000,000,000,000 mie: 19 digits.
+static constexpr auto MAX_DIGITS_BTC = 19;
 
 BitcoinUnits::BitcoinUnits(QObject *parent):
         QAbstractListModel(parent),
@@ -31,10 +32,10 @@ QList<BitcoinUnit> BitcoinUnits::availableUnits()
 QString BitcoinUnits::longName(Unit unit)
 {
     switch (unit) {
-    case Unit::BTC: return QString("BTC");
-    case Unit::mBTC: return QString("mBTC");
-    case Unit::uBTC: return QString::fromUtf8("µBTC (bits)");
-    case Unit::SAT: return QString("Satoshi (sat)");
+    case Unit::BTC: return QString("NORTH");
+    case Unit::mBTC: return QString("mNORTH");
+    case Unit::uBTC: return QString::fromUtf8("µNORTH");
+    case Unit::SAT: return QString("Miette (mie)");
     } // no default case, so the compiler can warn about missing cases
     assert(false);
 }
@@ -44,8 +45,8 @@ QString BitcoinUnits::shortName(Unit unit)
     switch (unit) {
     case Unit::BTC: return longName(unit);
     case Unit::mBTC: return longName(unit);
-    case Unit::uBTC: return QString("bits");
-    case Unit::SAT: return QString("sat");
+    case Unit::uBTC: return longName(unit);
+    case Unit::SAT: return QString("mie");
     } // no default case, so the compiler can warn about missing cases
     assert(false);
 }
@@ -53,10 +54,10 @@ QString BitcoinUnits::shortName(Unit unit)
 QString BitcoinUnits::description(Unit unit)
 {
     switch (unit) {
-    case Unit::BTC: return QString("Bitcoins");
-    case Unit::mBTC: return QString("Milli-Bitcoins (1 / 1" THIN_SP_UTF8 "000)");
-    case Unit::uBTC: return QString("Micro-Bitcoins (bits) (1 / 1" THIN_SP_UTF8 "000" THIN_SP_UTF8 "000)");
-    case Unit::SAT: return QString("Satoshi (sat) (1 / 100" THIN_SP_UTF8 "000" THIN_SP_UTF8 "000)");
+    case Unit::BTC: return QString("NORTH");
+    case Unit::mBTC: return QString("Milli-NORTH (1 / 1" THIN_SP_UTF8 "000)");
+    case Unit::uBTC: return QString("Micro-NORTH (1 / 1" THIN_SP_UTF8 "000" THIN_SP_UTF8 "000)");
+    case Unit::SAT: return QString("Miettes (mie) (1 / 100" THIN_SP_UTF8 "000" THIN_SP_UTF8 "000)");
     } // no default case, so the compiler can warn about missing cases
     assert(false);
 }
@@ -180,9 +181,8 @@ bool BitcoinUnits::parse(Unit unit, const QString& value, CAmount* val_out)
     bool ok = false;
     QString str = whole + decimals.leftJustified(num_decimals, '0');
 
-    if(str.size() > 18)
-    {
-        return false; // Longer numbers will exceed 63 bits
+    if (str.size() > 19) {
+        return false; // Longer numbers will exceed 63 bits; 19-digit overflow is caught by toLongLong below
     }
     CAmount retvalue(str.toLongLong(&ok));
     if(val_out)
