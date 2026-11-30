@@ -27,6 +27,10 @@ xcode-select --install
 Upon running the command, you should see a popup appear.
 Click on `Install` to continue the installation process.
 
+Command Line Tools 15.1 or later are required. Apple Clang 14 (Command Line
+Tools 14.3) fails to compile the source's `consteval` code. Check the installed
+version with `clang --version`.
+
 ### 2. Homebrew Package Manager
 
 Homebrew is a package manager for macOS that allows one to install packages from the command line easily.

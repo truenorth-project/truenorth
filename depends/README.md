@@ -29,6 +29,10 @@ To build dependencies for the current arch+OS:
 
     gmake
 
+Use Homebrew's `gmake`, not the system `make`. macOS ships GNU Make 3.81, which
+passes the Qt package's build a bare `-j` that ninja rejects. If you must use
+the system `make`, run it without `-j`.
+
 ### FreeBSD
 
     pkg install bash cmake curl gmake
