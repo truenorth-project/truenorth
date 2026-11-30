@@ -234,15 +234,16 @@ it. `ADDR` stands for any valid mainnet address.
 
 ## Implementation notes
 
-- **TrueNorth Core GUI.** The inherited Qt code still uses the `bitcoin`
-  scheme and BTC units: `parseBitcoinURI` and `formatBitcoinURI` in
-  `src/qt/guiutil.cpp`; `BITCOIN_IPC_PREFIX("bitcoin:")` in
-  `src/qt/paymentserver.cpp` (line 36), with the URI dispatch at line 79 and
-  the parse at line 203; and the URI handling in `src/qt/bitcoin.cpp`. When the
-  GUI ships, those need the `truenorth` scheme, NORTH units, case-insensitive
-  keys and the repeat and 8-decimal rules above, plus scheme registration on
-  each platform. Network checks should reuse the node's address decoding
-  (`DecodeDestination` with the active chain's parameters).
+- **TrueNorth Core GUI.** `truenorth-qt` implements this document:
+  `parseBitcoinURI` and `formatBitcoinURI` in `src/qt/guiutil.cpp`, with the
+  test vectors above in `src/qt/test/uritests.cpp`. The parser applies the
+  amount grammar, the repeat and `req-` rules and case-insensitive keys; the
+  network check is the node's own address decoding (`DecodeDestination` with
+  the active chain's parameters) in `src/qt/paymentserver.cpp`, which also
+  refuses `bitcoin:` links with a message saying so. The scheme is registered
+  by the Windows installer (`share/setup.nsi.in`) and the macOS bundle
+  (`share/qt/Info.plist.in`); the repository has no Linux `.desktop` file, so
+  on Linux registration is left to packagers.
 - **Other wallets and payment pages** can generate URIs by percent-encoding
   `label`/`message` and writing the amount with the same rules (`.` as the
   decimal point, up to 8 decimals, no grouping), independent of the user's

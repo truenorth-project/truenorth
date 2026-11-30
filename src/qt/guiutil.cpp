@@ -151,10 +151,13 @@ void AddButtonShortcut(QAbstractButton* button, const QKeySequence& shortcut)
     QObject::connect(new QShortcut(shortcut, button), &QShortcut::activated, [button]() { button->animateClick(); });
 }
 
+// Parse a truenorth: payment URI as specified in doc/payment-uri.md (BIP 321 with the truenorth scheme
+// and amounts in NORTH). The address is not checked against the network here; callers decode it with the
+// active chain's parameters before paying.
 bool parseBitcoinURI(const QUrl &uri, SendCoinsRecipient *out)
 {
-    // return if URI is not valid or is no bitcoin: URI
-    if(!uri.isValid() || uri.scheme() != QString("bitcoin"))
+    // return if URI is not valid or is no truenorth: URI (the scheme is case-insensitive)
+    if (!uri.isValid() || uri.scheme().compare(QLatin1String("truenorth"), Qt::CaseInsensitive) != 0)
         return false;
 
     SendCoinsRecipient rv;
@@ -163,42 +166,43 @@ bool parseBitcoinURI(const QUrl &uri, SendCoinsRecipient *out)
     if (rv.address.endsWith("/")) {
         rv.address.truncate(rv.address.length() - 1);
     }
+    // The address is required in this version of the scheme.
+    if (rv.address.isEmpty()) return false;
     rv.amount = 0;
 
+    // amount: digits, optionally a point and 1 to 8 digits. No sign, exponent, separators or locale forms.
+    static const QRegularExpression amount_re(QStringLiteral("^[0-9]+(\\.[0-9]{1,8})?$"));
+
+    bool seen_amount{false}, seen_label{false}, seen_message{false};
     QUrlQuery uriQuery(uri);
-    QList<QPair<QString, QString> > items = uriQuery.queryItems();
-    for (QList<QPair<QString, QString> >::iterator i = items.begin(); i != items.end(); i++)
-    {
-        bool fShouldReturnFalse = false;
-        if (i->first.startsWith("req-"))
-        {
-            i->first.remove(0, 4);
-            fShouldReturnFalse = true;
+    const QList<QPair<QString, QString>> items = uriQuery.queryItems(QUrl::FullyDecoded);
+    for (const auto& [raw_key, value] : items) {
+        // Keys are case-insensitive. A req- key the wallet doesn't support makes the whole URI invalid.
+        QString key = raw_key.toLower();
+        bool required = false;
+        if (key.startsWith("req-")) {
+            key.remove(0, 4);
+            required = true;
         }
 
-        if (i->first == "label")
-        {
-            rv.label = i->second;
-            fShouldReturnFalse = false;
-        }
-        if (i->first == "message")
-        {
-            rv.message = i->second;
-            fShouldReturnFalse = false;
-        }
-        else if (i->first == "amount")
-        {
-            if(!i->second.isEmpty())
-            {
-                if (!BitcoinUnits::parse(BitcoinUnit::BTC, i->second, &rv.amount)) {
-                    return false;
-                }
-            }
-            fShouldReturnFalse = false;
-        }
-
-        if (fShouldReturnFalse)
+        if (key == "label") {
+            if (seen_label) return false; // each of amount, label and message may appear at most once
+            seen_label = true;
+            rv.label = value;
+        } else if (key == "message") {
+            if (seen_message) return false;
+            seen_message = true;
+            rv.message = value;
+        } else if (key == "amount") {
+            if (seen_amount) return false;
+            seen_amount = true;
+            if (!amount_re.match(value).hasMatch()) return false;
+            if (!BitcoinUnits::parse(BitcoinUnit::BTC, value, &rv.amount)) return false;
+            if (rv.amount <= 0 || rv.amount > BitcoinUnits::maxMoney()) return false;
+        } else if (required) {
             return false;
+        }
+        // Any other parameter is ignored.
     }
     if(out)
     {
@@ -217,7 +221,7 @@ QString formatBitcoinURI(const SendCoinsRecipient &info)
 {
     bool bech_32 = info.address.startsWith(QString::fromStdString(Params().Bech32HRP() + "1"));
 
-    QString ret = QString("bitcoin:%1").arg(bech_32 ? info.address.toUpper() : info.address);
+    QString ret = QString("truenorth:%1").arg(bech_32 ? info.address.toUpper() : info.address);
     int paramCount = 0;
 
     if (info.amount)
