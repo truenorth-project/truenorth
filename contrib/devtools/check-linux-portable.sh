@@ -53,7 +53,7 @@ for bin in "$@"; do
     name="$(basename "$bin")"
 
     newest="$(objdump -T "$bin" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' \
-              | sed 's/^GLIBC_//' | sort -Vu | tail -1)"
+              | sed 's/^GLIBC_//' | sort -Vu | tail -1 || true)"
     if [ -z "$newest" ]; then
         echo "FAIL: $name: no GLIBC symbol versions found; is it dynamically linked?"
         fail=1

@@ -78,6 +78,12 @@ jobs:
     # Empty for macOS and Windows, which run directly on the runner.
     container: ${{ matrix.container }}
     timeout-minutes: 45
+    # Inside a container, steps without a shell run under sh, which cannot
+    # parse the bash arrays below. bash -e {0} is what the runners use by
+    # default; plain `bash` would also add pipefail.
+    defaults:
+      run:
+        shell: bash -e {0}
 
     steps:
       # Before checkout, so actions/checkout finds git and makes a real
@@ -480,6 +486,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     timeout-minutes: 240
+    # As in the build job: sh inside the container otherwise.
+    defaults:
+      run:
+        shell: bash -e {0}
 
     steps:
       # As in the build job: before checkout, as root, no sudo.
