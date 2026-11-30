@@ -67,12 +67,15 @@ Copyright: Stephen Hutchings, Jonas Schnelli
 License: Expat
 Comment: Modifications of Stephen Hutchings' Typicons
 
-Files: src/qt/res/icons/bitcoin.*
-       share/pixmaps/bitcoin*
-       src/qt/res/src/bitcoin.svg
-Copyright: Bitboy, Jonas Schnelli
-License: public-domain
-Comment: Site: https://bitcointalk.org/?topic=1756.0
+Files: src/qt/res/icons/truenorth.*
+       src/qt/res/icons/truenorth_signet.ico
+       src/qt/res/icons/truenorth_testnet.ico
+       share/pixmaps/truenorth*
+       share/pixmaps/nsis-header.bmp
+       share/pixmaps/nsis-wizard.bmp
+Copyright: 2026, Ironfist
+License: Expat
+Comment: The TrueNorth maple leaf, also used on tncoin.xyz.
 
 Files: src/qt/res/icons/proxy.png
        src/qt/res/src/proxy.svg
