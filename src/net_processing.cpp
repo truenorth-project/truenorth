@@ -53,6 +53,7 @@
 #include <streams.h>
 #include <sync.h>
 #include <tinyformat.h>
+#include <truenorth/seed_key.h>
 #include <txmempool.h>
 #include <uint256.h>
 #include <util/check.h>
@@ -2514,21 +2515,37 @@ bool PeerManagerImpl::CheckHeadersPoW(const std::vector<CBlockHeader>& headers, 
     // Do these headers have proof-of-work matching what's claimed?
     // Batches continuing a low-work headers sync don't connect to our block
     // index, so their RandomX seeds come from the sync state instead.
-    bool pow_ok;
+    // Copy out the seeds the batch needs and release the lock before
+    // hashing: a full batch takes tens of seconds of RandomX, and
+    // GetNodeStateStats (getpeerinfo, the GUI's peer table) waits on this
+    // mutex.
+    std::optional<UnanchoredHeadersPoWContext> unanchored;
     {
         LOCK(peer.m_headers_sync_mutex);
-        std::optional<UnanchoredHeadersPoWContext> unanchored;
         if (peer.m_headers_sync && !headers.empty()) {
-            const HeadersSyncState* sync{peer.m_headers_sync.get()};
-            if (auto next_height = sync->NextHeightIfContinuation(headers[0].hashPrevBlock)) {
+            const HeadersSyncState& sync{*peer.m_headers_sync};
+            if (auto next_height = sync.NextHeightIfContinuation(headers[0].hashPrevBlock)) {
+                // Seeds at or above next_height are in the batch itself, and
+                // HasValidProofOfWork takes those from the batch.
+                std::map<int64_t, uint256> seeds;
+                const int64_t end_height{*next_height + static_cast<int64_t>(headers.size())};
+                for (int64_t height{*next_height}; height < end_height; ++height) {
+                    const int64_t seed_height{truenorth::SeedHeightForNextHeight(static_cast<int>(height))};
+                    if (seed_height >= *next_height || seeds.contains(seed_height)) continue;
+                    if (auto hash{sync.GetHashAtHeight(seed_height)}) seeds.emplace(seed_height, *hash);
+                }
                 unanchored = UnanchoredHeadersPoWContext{
                     *next_height,
-                    [sync](int64_t height) { return sync->GetHashAtHeight(height); },
+                    [seeds = std::move(seeds)](int64_t height) -> std::optional<uint256> {
+                        const auto it{seeds.find(height)};
+                        if (it == seeds.end()) return std::nullopt;
+                        return it->second;
+                    },
                 };
             }
         }
-        pow_ok = HasValidProofOfWork(headers, m_chainman.m_blockman, consensusParams, unanchored, &m_chainman.m_checked_pow);
     }
+    const bool pow_ok{HasValidProofOfWork(headers, m_chainman.m_blockman, consensusParams, unanchored, &m_chainman.m_checked_pow)};
     if (!pow_ok) {
         Misbehaving(peer, "header with invalid proof of work");
         return false;
