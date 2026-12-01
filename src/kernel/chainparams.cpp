@@ -275,12 +275,13 @@ public:
         // were inherited; they don't apply to our chain and shouldn't ship.
         m_assumeutxo_data = {};
 
-        // No accumulated tx data yet; dTxRate=0 means "no data" to the fee
-        // estimator. Refresh once the chain has accumulated history.
+        // Used to estimate sync progress (verificationprogress, the GUI's
+        // progress bar). Refresh every release; see doc/release-process.md.
         chainTxData = ChainTxData{
-            .nTime    = 0,
-            .tx_count = 0,
-            .dTxRate  = 0.0,
+            // Data from RPC: getchaintxstats 21600 4593780096254263023744661d14abf29bc938125f181378e0c915680e360879
+            .nTime = 1796096759,
+            .tx_count = 44018,
+            .dTxRate = 0.01068818094055992,
         };
     }
 };
@@ -515,10 +516,13 @@ public:
 
         m_assumeutxo_data = {};
 
+        // Used to estimate sync progress. Refresh every release; see
+        // doc/release-process.md.
         chainTxData = ChainTxData{
-            .nTime    = 0,
-            .tx_count = 0,
-            .dTxRate  = 0.0,
+            // Data from RPC: getchaintxstats 21600 63290d7ffe3285d2f924e3b155330356a67535976b5f3cc6b9a0dcc3176070ad
+            .nTime = 1796096961,
+            .tx_count = 49140,
+            .dTxRate = 0.00821358278372874,
         };
     }
 };

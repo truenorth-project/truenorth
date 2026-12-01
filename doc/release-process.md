@@ -19,6 +19,13 @@ tags from there, so everything below happens on `master`.
 * Update the fixed seeds if the reachable set has changed, see
   [contrib/seeds](/contrib/seeds/README.md). A fixed seed pointing at a
   renumbered host cannot be corrected without a new release.
+* Update `chainTxData` for mainnet and testnet4 in
+  [`src/kernel/chainparams.cpp`](/src/kernel/chainparams.cpp) from
+  `getchaintxstats` on a synced node, and confirm a second node returns the
+  same values for `getchaintxstats <window_block_count> <window_final_block_hash>`.
+  It drives the sync progress estimate (`verificationprogress` and the GUI's
+  progress bar), which drifts as the data ages; with all zeros it reads 100%
+  from the first block.
 * Write the release notes under `doc/release-notes/`. List breaking changes
   even when there are none, and keep known issues honest.
 * Run [`contrib/devtools/check-upstream-identifiers.py`](/contrib/devtools/check-upstream-identifiers.py)
