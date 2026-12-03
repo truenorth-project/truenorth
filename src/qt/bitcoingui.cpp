@@ -53,6 +53,7 @@
 #include <QInputDialog>
 #include <QKeySequence>
 #include <QListWidget>
+#include <QLocale>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -1133,7 +1134,13 @@ void BitcoinGUI::setNumBlocks(int count, const QDateTime& blockDate, double nVer
                 updateHeadersSyncProgressLabel();
                 return;
             }
-            progressBarLabel->setText(tr("Synchronizing with network…"));
+            if (const int header_height{clientModel->getHeaderTipHeight()}; header_height > count) {
+                // Not every style draws the progress bar's text (macOS does
+                // not), so the label says how far the block download is.
+                progressBarLabel->setText(tr("Syncing Blocks (%1 of %2)…").arg(QLocale().toString(count), QLocale().toString(header_height)));
+            } else {
+                progressBarLabel->setText(tr("Synchronizing with network…"));
+            }
             updateHeadersSyncProgressLabel();
             break;
         case BlockSource::DISK:
