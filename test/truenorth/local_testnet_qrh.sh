@@ -95,6 +95,16 @@ mine_n() {
         2>&1 | tail -2 | sed 's/^/  miner: /'
 }
 
+# Mine one block that must include a transaction just sent. getblocktemplate
+# keeps serving its cached template while the tip is unchanged, until more
+# than 5 seconds have passed since it was built (src/rpc/mining.cpp), and the
+# miner fetches the next template right after submitting a block. A block
+# mined straight after a send can therefore leave the transaction out.
+mine_after_send() {
+    sleep 7
+    mine_n 1
+}
+
 echo "== TrueNorth P2QRH end-to-end test =="
 echo "  build dir:  $BUILD"
 echo "  node A:     port $PORTA, rpc $RPCPORTA, datadir $DDA"
@@ -149,7 +159,7 @@ echo "  wallet balance: $BALANCE"
 echo "[5/8] send 10 to QRH_ADDR + mine + sync"
 TXID_FUND="$(cliA sendtoaddress "$QRH_ADDR" 10.0)"
 echo "  fund txid: $TXID_FUND"
-mine_n 1
+mine_after_send
 TIPA="$(cliA getbestblockhash)"
 wait_sync_to "$TIPA"
 echo "  B synced to $TIPA"
@@ -183,7 +193,7 @@ TXID_SPEND="$(cliA sendrawtransaction "$SIGNED_HEX")"
 echo "  spend txid: $TXID_SPEND"
 
 echo "[7/8] mine the spend + sync"
-mine_n 1
+mine_after_send
 TIPA="$(cliA getbestblockhash)"
 wait_sync_to "$TIPA"
 echo "  B synced to $TIPA"
