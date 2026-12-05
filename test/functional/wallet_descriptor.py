@@ -43,8 +43,9 @@ class WalletDescriptorTest(BitcoinTestFramework):
         # Verify that the parent descriptor is normalized
         # First remove the checksum
         desc_verify = parent_desc.split("#")[0]
-        # Next extract the xpub
-        desc_verify = re.sub(r"tpub\w+?(?=/)", "", desc_verify)
+        # Next extract the xpub. TrueNorth regtest extended public keys start
+        # "tpua" (version 043587CB), not Bitcoin's "tpub".
+        desc_verify = re.sub(r"tpua\w+?(?=/)", "", desc_verify)
         # Extract origin info
         origin_match = re.search(r'\[([\da-fh/]+)\]', desc_verify)
         origin_part = origin_match.group(1) if origin_match else ""

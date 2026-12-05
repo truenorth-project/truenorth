@@ -100,6 +100,9 @@ class SignetBasicTest(BitcoinTestFramework):
 
         self.log.info("mining on the OP_TRUE signet, where the empty solution suffices")
 
+        # Node 1 must still be at genesis when block 1 is submitted to it
+        # below. Connected, it would receive node 0's blocks by relay first.
+        self.disconnect_nodes(0, 1)
         self.generate(self.nodes[0], 10, sync_fun=self.no_op)
         assert_equal(self.nodes[0].getblockcount(), 10)
 
