@@ -601,8 +601,16 @@ jobs:
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
           # The minimal platform plugin is linked in (src/qt/CMakeLists.txt),
-          # so this runs without a display.
-          VER="$(QT_QPA_PLATFORM=minimal ./build/bin/truenorth-qt -version | head -1)"
+          # so this runs without a display. enable_fonts gives it a font
+          # database: without one the GUI cannot load its bundled monospace
+          # font, which it does before handling -version, and it aborts.
+          # The exit status is checked on its own, so that a crash fails
+          # test builds too, not only the tag comparison below.
+          if ! OUT="$(QT_QPA_PLATFORM=minimal:enable_fonts ./build/bin/truenorth-qt -version)"; then
+              echo "FAIL: truenorth-qt -version did not exit cleanly"
+              exit 1
+          fi
+          VER="$(printf '%s\n' "$OUT" | head -1)"
           echo "$VER"
           case "$TAG" in
             v*)
