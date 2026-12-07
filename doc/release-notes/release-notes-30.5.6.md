@@ -95,7 +95,10 @@ yours. Reachable nodes are what new nodes sync from, so this helps the
 network. It also means your IP address is visible to the network as a
 TrueNorth node. To turn it off, untick Settings → Options → Network → "Map
 port using PCP or NAT-PMP", or set `natpmp=0` in `truenorth.conf`. Running
-through Tor with `-proxy` turns it off automatically.
+through Tor with `-proxy` turns it off automatically. The GUI connects directly
+unless a proxy is set, and to run it through Tor you set
+`proxy=127.0.0.1:9050` (plus `listen=0`) in `truenorth.conf` or in Options →
+Network.
 
 ## Linux binaries run on older systems
 
