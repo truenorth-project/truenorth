@@ -38,11 +38,18 @@ A TrueNorth node and a Bitcoin node will refuse to peer with each other. The mag
 
 ## Pre-built binaries
 
-Tagged releases produce binaries on GitHub Releases. See https://github.com/truenorth-project/truenorth/releases. Each release currently ships three archives:
+Tagged releases produce binaries on GitHub Releases. See https://github.com/truenorth-project/truenorth/releases. Each release ships the node, `truenorth-cli` and the miner:
 
-- `truenorth-<tag>-linux-x86_64.tar.gz` — Linux x86_64 (glibc)
+- `truenorth-<tag>-linux-x86_64.tar.gz` — Linux x86_64, glibc 2.35 or newer (Ubuntu 22.04, Debian 12 and later); nothing else to install
 - `truenorth-<tag>-macos-arm64.tar.gz` — macOS Apple Silicon
 - `truenorth-<tag>-windows-x86_64.zip` — Windows x86_64, cross-compiled from Linux with mingw-w64
+
+and, from v30.5.6, the graphical wallet, `truenorth-qt`, which runs its own node:
+
+- `truenorth-<tag>-linux-x86_64-gui.tar.gz` — Linux x86_64, glibc 2.35 or
+  newer; needs an X11 or XWayland session
+- `truenorth-<tag>-macos-arm64-gui.zip` — `TrueNorth-Qt.app`, macOS 13 or later
+- `truenorth-<tag>-windows-x86_64-gui.zip` — `truenorth-qt.exe`
 
 Every archive ships with a matching `.sha256` — verify before running:
 
@@ -95,7 +102,26 @@ attestation tying it to the workflow run and commit that produced it. The
 builds are not reproducible yet, so neither the signature nor the attestation
 lets you confirm the source compiles to these exact bytes.
 
-Each package unpacks to a directory containing `bin/truenorthd`, `bin/truenorth-cli`, `bin/truenorth-miner` (or their `.exe` counterparts on Windows), a `doc/` directory with tester-relevant documentation, this `README.md`, and `COPYING`.
+Each package unpacks to a directory containing `bin/truenorthd`, `bin/truenorth-cli`, `bin/truenorth-miner` (or their `.exe` counterparts on Windows), a `doc/` directory with tester-relevant documentation, this `README.md`, and `COPYING`. The GUI packages hold `truenorth-qt` (`bin/truenorth-qt` on Linux), `README.md` and `COPYING`.
+
+### Opening the GUI on macOS and Windows
+
+The binaries are not signed with an Apple or Microsoft certificate, so both
+systems warn the first time. Verify the archive against SHA256SUMS first;
+that check is what the warning cannot do for you.
+
+- **macOS:** unzip the archive and move `TrueNorth-Qt.app` to Applications.
+  On macOS 13 and 14, Control-click (or right-click) TrueNorth-Qt in Finder,
+  choose **Open** from the menu, then **Open** again in the warning. On
+  macOS 15 or later, double-click it, and when it is blocked go to System
+  Settings → Privacy & Security and choose **Open Anyway**. Either way, macOS
+  remembers the choice and later starts open normally.
+- **Windows:** SmartScreen shows "Windows protected your PC". Choose
+  **More info**, then **Run anyway**.
+
+The first start takes a while: the node checks every block header with
+RandomX before it downloads the first block, which takes between about 20
+minutes and an hour on one core. Later starts take seconds.
 
 **Other platforms** (Intel Macs, Linux ARM64, FreeBSD, etc.) are not currently pre-built — build from source (below).
 
