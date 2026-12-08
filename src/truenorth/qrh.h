@@ -7,6 +7,7 @@
 
 #include <uint256.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -39,6 +40,45 @@ extern const uint256 QRH_EMPTY_SCRIPT_ROOT;
 uint256 ComputeQRHCommitment(uint8_t scheme_id,
                              std::span<const unsigned char> pubkey,
                              const uint256& script_root);
+
+// P2QRH v3 (witness v3, script paths and upgradable schemes). See
+// doc/p2qrh-v3.md. v3 shares v2's scheme numbering.
+
+//! Tag of the v3 commitment, TaggedHash(tag, scheme_id || script_root || pubkey).
+inline constexpr std::string_view QRH3_COMMITMENT_TAG{"TrueNorth/QRH/v3"};
+//! Tag of the wallet-derived script root of an output with no script tree.
+inline constexpr std::string_view QRH3_NOTREE_TAG{"TrueNorth/QRH/v3/NoTree"};
+
+//! The opening is scheme_id (1) || spend_type (1) || script_root (32) || pubkey.
+inline constexpr size_t QRH3_OPENING_MIN_SIZE = 34;
+inline constexpr uint8_t QRH3_SPEND_KEY_PATH = 0x00;
+inline constexpr uint8_t QRH3_SPEND_SCRIPT_PATH = 0x01;
+
+//! v3 control block: leaf_version (1 byte) || path (32 bytes per node).
+inline constexpr size_t QRH3_CONTROL_BASE_SIZE = 1;
+inline constexpr size_t QRH3_CONTROL_NODE_SIZE = 32;
+inline constexpr size_t QRH3_CONTROL_MAX_NODE_COUNT = 128;
+inline constexpr size_t QRH3_CONTROL_MAX_SIZE = QRH3_CONTROL_BASE_SIZE + QRH3_CONTROL_NODE_SIZE * QRH3_CONTROL_MAX_NODE_COUNT;
+//! The only leaf version with defined rules: tapscript (BIP-342).
+inline constexpr uint8_t QRH3_LEAF_TAPSCRIPT = 0xc0;
+
+//! Whether a scheme has consensus rules in v3. Any other scheme_id is an
+//! upgrade hook: valid once its commitment checks out, refused by policy.
+constexpr bool IsQRH3SchemeActive(uint8_t scheme_id) { return scheme_id == QRH_SCHEME_SCHNORR; }
+
+//! Public key size of an active v3 scheme (32-byte x-only key for 0x01).
+constexpr size_t QRH3SchemePubkeySize(uint8_t scheme_id) { return scheme_id == QRH_SCHEME_SCHNORR ? 32 : 0; }
+
+//! commitment = TaggedHash("TrueNorth/QRH/v3", scheme_id || script_root || pubkey)
+uint256 ComputeQRH3Commitment(uint8_t scheme_id,
+                              const uint256& script_root,
+                              std::span<const unsigned char> pubkey);
+
+//! Script root a wallet gives an output with no script tree:
+//! TaggedHash("TrueNorth/QRH/v3/NoTree", chaincode || pubkey). A wallet rule,
+//! not a consensus one; keys without a chain code use QRH_EMPTY_SCRIPT_ROOT.
+uint256 ComputeQRH3NoTreeRoot(std::span<const unsigned char> chaincode,
+                              std::span<const unsigned char> pubkey);
 
 } // namespace truenorth
 

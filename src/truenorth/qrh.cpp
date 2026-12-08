@@ -5,10 +5,13 @@
 #include <truenorth/qrh.h>
 
 #include <crypto/sha256.h>
+#include <hash.h>
 #include <uint256.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 
 namespace truenorth {
 
@@ -27,6 +30,29 @@ uint256 ComputeQRHCommitment(uint8_t scheme_id,
     uint256 result;
     hasher.Finalize(result.begin());
     return result;
+}
+
+uint256 ComputeQRH3Commitment(uint8_t scheme_id,
+                              const uint256& script_root,
+                              std::span<const unsigned char> pubkey)
+{
+    // script_root precedes pubkey so the encoding stays unambiguous for keys
+    // of any length; SHA-256 commits to the message length.
+    static const HashWriter HASHER_QRH3{TaggedHash(std::string{QRH3_COMMITMENT_TAG})};
+    HashWriter hasher{HASHER_QRH3};
+    hasher << scheme_id << script_root;
+    hasher.write(std::as_bytes(pubkey));
+    return hasher.GetSHA256();
+}
+
+uint256 ComputeQRH3NoTreeRoot(std::span<const unsigned char> chaincode,
+                              std::span<const unsigned char> pubkey)
+{
+    static const HashWriter HASHER_QRH3_NOTREE{TaggedHash(std::string{QRH3_NOTREE_TAG})};
+    HashWriter hasher{HASHER_QRH3_NOTREE};
+    hasher.write(std::as_bytes(chaincode));
+    hasher.write(std::as_bytes(pubkey));
+    return hasher.GetSHA256();
 }
 
 } // namespace truenorth

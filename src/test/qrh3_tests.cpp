@@ -1,0 +1,765 @@
+// Copyright (c) 2026 The TrueNorth developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or https://opensource.org/license/mit/.
+
+// Consensus tests for P2QRH v3 (witness v3), following the test list in
+// doc/p2qrh-v3.md. v2 behaviour is covered by truenorth_tests.cpp and
+// p2qrh_vector_tests.cpp, which this file leaves unchanged.
+
+#include <coins.h>
+#include <consensus/amount.h>
+#include <crypto/sha256.h>
+#include <hash.h>
+#include <key.h>
+#include <policy/policy.h>
+#include <primitives/transaction.h>
+#include <pubkey.h>
+#include <script/interpreter.h>
+#include <script/script.h>
+#include <script/script_error.h>
+#include <test/data/bip341_wallet_vectors.json.h>
+#include <test/util/setup_common.h>
+#include <truenorth/qrh.h>
+#include <uint256.h>
+#include <univalue.h>
+#include <util/strencodings.h>
+
+#include <boost/test/unit_test.hpp>
+
+#include <cstdint>
+#include <functional>
+#include <span>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using Bytes = std::vector<unsigned char>;
+using Stack = std::vector<Bytes>;
+
+constexpr unsigned int FLAGS{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_TAPROOT |
+                             SCRIPT_VERIFY_QRH | SCRIPT_VERIFY_QRH3};
+
+Bytes ToBytes(const XOnlyPubKey& key) { return {key.begin(), key.end()}; }
+Bytes ToBytes(const uint256& hash) { return {hash.begin(), hash.end()}; }
+
+//! scheme_id || spend_type || script_root || pubkey
+Bytes Opening(uint8_t scheme_id, uint8_t spend_type, const uint256& script_root, std::span<const unsigned char> pubkey)
+{
+    Bytes opening{scheme_id, spend_type};
+    opening.insert(opening.end(), script_root.begin(), script_root.end());
+    opening.insert(opening.end(), pubkey.begin(), pubkey.end());
+    return opening;
+}
+
+CScript V3Script(const uint256& commitment) { return CScript() << OP_3 << ToByteVector(commitment); }
+
+CScript V3Script(uint8_t scheme_id, const uint256& script_root, std::span<const unsigned char> pubkey)
+{
+    return V3Script(truenorth::ComputeQRH3Commitment(scheme_id, script_root, pubkey));
+}
+
+//! A transaction spending a single output with the given scriptPubKey.
+//! The BIP-341 precomputation is not forced, so these tests also check that
+//! PrecomputedTransactionData recognises an OP_3 output by itself.
+struct Spend {
+    CAmount amount{50 * COIN};
+    CScript script_pubkey;
+    CMutableTransaction credit;
+    CMutableTransaction tx;
+    PrecomputedTransactionData txdata;
+
+    explicit Spend(const CScript& spk) : script_pubkey{spk}
+    {
+        credit.vin.emplace_back();
+        credit.vin[0].scriptSig = CScript() << OP_0 << OP_0;
+        credit.vout.emplace_back(amount, script_pubkey);
+        tx.vin.emplace_back(COutPoint{credit.GetHash(), 0});
+        tx.vout.emplace_back(amount, CScript() << OP_TRUE);
+        // The precomputation only considers inputs that carry a witness, as
+        // every input does by the time a node validates it. Signature hashes
+        // do not commit to the witness, so a placeholder will do.
+        tx.vin[0].scriptWitness.stack = {Bytes{0x00}};
+        txdata.Init(CTransaction(tx), std::vector<CTxOut>{credit.vout[0]}, /*force=*/false);
+    }
+
+    //! BIP-340 signature over the BIP-341 message: key path (TAPROOT) or
+    //! script path (TAPSCRIPT, with the leaf hash and no code separator).
+    Bytes Sign(const CKey& key, SigVersion sigversion, const uint256* leaf_hash = nullptr, const Bytes* annex = nullptr) const
+    {
+        ScriptExecutionData execdata;
+        execdata.m_annex_init = true;
+        execdata.m_annex_present = annex != nullptr;
+        if (annex) execdata.m_annex_hash = (HashWriter{} << *annex).GetSHA256();
+        if (sigversion == SigVersion::TAPSCRIPT) {
+            execdata.m_tapleaf_hash_init = true;
+            execdata.m_tapleaf_hash = *leaf_hash;
+            execdata.m_codeseparator_pos_init = true;
+            execdata.m_codeseparator_pos = 0xFFFFFFFF;
+        }
+        uint256 sighash;
+        BOOST_REQUIRE(SignatureHashSchnorr(sighash, execdata, CTransaction(tx), 0, SIGHASH_DEFAULT, sigversion, txdata, MissingDataBehavior::FAIL));
+        Bytes sig(64);
+        const uint256 aux{};
+        BOOST_REQUIRE(key.SignSchnorr(sighash, sig, /*merkle_root=*/nullptr, aux));
+        return sig;
+    }
+
+    std::pair<bool, ScriptError> Verify(const Stack& stack, unsigned int flags = FLAGS, const CScript* script_sig = nullptr) const
+    {
+        CScriptWitness witness;
+        witness.stack = stack;
+        ScriptError err{SCRIPT_ERR_OK};
+        const bool ok{VerifyScript(script_sig ? *script_sig : CScript{}, script_pubkey, &witness, flags,
+                                   MutableTransactionSignatureChecker{&tx, 0, amount, txdata, MissingDataBehavior::ASSERT_FAIL},
+                                   &err)};
+        return {ok, err};
+    }
+};
+
+//! A v3 output with a script tree of two tapscript leaves:
+//!   leaf A: <leaf_key> OP_CHECKSIG
+//!   leaf B: OP_FALSE
+//! and a key path for out_key. The leaf key is not the output key: a script
+//! path never uses the committed key.
+struct TreeOutput {
+    CKey out_key;
+    CKey leaf_key;
+    Bytes out_pubkey;
+    CScript leaf_a;
+    CScript leaf_b;
+    uint256 leaf_a_hash;
+    uint256 leaf_b_hash;
+    uint256 root;
+
+    TreeOutput()
+    {
+        out_key.MakeNewKey(true);
+        leaf_key.MakeNewKey(true);
+        out_pubkey = ToBytes(XOnlyPubKey{out_key.GetPubKey()});
+        leaf_a = CScript() << ToBytes(XOnlyPubKey{leaf_key.GetPubKey()}) << OP_CHECKSIG;
+        leaf_b = CScript() << OP_FALSE;
+        leaf_a_hash = ComputeTapleafHash(truenorth::QRH3_LEAF_TAPSCRIPT, leaf_a);
+        leaf_b_hash = ComputeTapleafHash(truenorth::QRH3_LEAF_TAPSCRIPT, leaf_b);
+        root = ComputeTapbranchHash(leaf_a_hash, leaf_b_hash);
+    }
+
+    CScript ScriptPubKey() const { return V3Script(truenorth::QRH_SCHEME_SCHNORR, root, out_pubkey); }
+    Bytes KeyOpening() const { return Opening(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH3_SPEND_KEY_PATH, root, out_pubkey); }
+    Bytes ScriptOpening() const { return Opening(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH3_SPEND_SCRIPT_PATH, root, out_pubkey); }
+
+    //! Control block for leaf A: leaf_version || leaf B's hash.
+    Bytes ControlA() const
+    {
+        Bytes control{truenorth::QRH3_LEAF_TAPSCRIPT};
+        control.insert(control.end(), leaf_b_hash.begin(), leaf_b_hash.end());
+        return control;
+    }
+
+    //! Valid script-path witness through leaf A, bottom to top.
+    Stack ScriptPathStack(const Spend& spend) const
+    {
+        const Bytes sig{spend.Sign(leaf_key, SigVersion::TAPSCRIPT, &leaf_a_hash)};
+        return {sig, Bytes(leaf_a.begin(), leaf_a.end()), ControlA(), ScriptOpening()};
+    }
+};
+
+} // namespace
+
+BOOST_FIXTURE_TEST_SUITE(qrh3_tests, BasicTestingSetup)
+
+// --- Commitment ---------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE(qrh3_commitment_is_the_specified_tagged_hash)
+{
+    // Recompute TaggedHash("TrueNorth/QRH/v3", scheme_id || script_root || pubkey)
+    // from BIP-340's definition with plain SHA-256.
+    const std::string tag{truenorth::QRH3_COMMITMENT_TAG};
+    uint256 tag_hash;
+    CSHA256().Write(reinterpret_cast<const unsigned char*>(tag.data()), tag.size()).Finalize(tag_hash.begin());
+    const uint256 root{uint256::ONE};
+    const Bytes pubkey(32, 0x42);
+    const Bytes message{Opening(truenorth::QRH_SCHEME_SCHNORR, /*spend_type, removed below=*/0, root, pubkey)};
+    Bytes committed{message[0]};
+    committed.insert(committed.end(), message.begin() + 2, message.end());
+    uint256 expected;
+    CSHA256().Write(tag_hash.begin(), 32).Write(tag_hash.begin(), 32).Write(committed.data(), committed.size()).Finalize(expected.begin());
+    BOOST_CHECK_EQUAL(truenorth::ComputeQRH3Commitment(truenorth::QRH_SCHEME_SCHNORR, root, pubkey), expected);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_commitment_differs_from_v2)
+{
+    const Bytes pubkey(32, 0x42);
+    const uint256 v2{truenorth::ComputeQRHCommitment(truenorth::QRH_SCHEME_SCHNORR, pubkey, truenorth::QRH_EMPTY_SCRIPT_ROOT)};
+    const uint256 v3{truenorth::ComputeQRH3Commitment(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH_EMPTY_SCRIPT_ROOT, pubkey)};
+    BOOST_CHECK(v2 != v3);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_no_tree_root)
+{
+    const Bytes chaincode(32, 0x07);
+    const Bytes pubkey(32, 0x42);
+    const uint256 root{truenorth::ComputeQRH3NoTreeRoot(chaincode, pubkey)};
+    BOOST_CHECK(root != truenorth::QRH_EMPTY_SCRIPT_ROOT);
+    BOOST_CHECK_EQUAL(root, truenorth::ComputeQRH3NoTreeRoot(chaincode, pubkey));
+    BOOST_CHECK(root != truenorth::ComputeQRH3NoTreeRoot(Bytes(32, 0x08), pubkey));
+    // Its own tag: not the leaf hash of the same bytes under any version.
+    BOOST_CHECK(root != ComputeTapleafHash(truenorth::QRH3_LEAF_TAPSCRIPT, pubkey));
+}
+
+// --- Key path -----------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE(qrh3_key_path_valid)
+{
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const auto [ok, err] = spend.Verify({spend.Sign(out.out_key, SigVersion::TAPROOT), out.KeyOpening()});
+    BOOST_CHECK(ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_OK);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_key_path_no_tree_valid)
+{
+    CKey key;
+    key.MakeNewKey(true);
+    const Bytes pubkey{ToBytes(XOnlyPubKey{key.GetPubKey()})};
+    for (const uint256& root : {truenorth::ComputeQRH3NoTreeRoot(Bytes(32, 0x07), pubkey), truenorth::QRH_EMPTY_SCRIPT_ROOT}) {
+        const Spend spend{V3Script(truenorth::QRH_SCHEME_SCHNORR, root, pubkey)};
+        const Bytes opening{Opening(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH3_SPEND_KEY_PATH, root, pubkey)};
+        const auto [ok, err] = spend.Verify({spend.Sign(key, SigVersion::TAPROOT), opening});
+        BOOST_CHECK(ok);
+        BOOST_CHECK_EQUAL(err, SCRIPT_ERR_OK);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_key_path_with_annex)
+{
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const Bytes annex{ANNEX_TAG, 0x01};
+    // Valid when the signature commits to the annex...
+    auto [ok, err] = spend.Verify({spend.Sign(out.out_key, SigVersion::TAPROOT, nullptr, &annex), out.KeyOpening(), annex});
+    BOOST_CHECK(ok);
+    // ...and not when it was made without it.
+    std::tie(ok, err) = spend.Verify({spend.Sign(out.out_key, SigVersion::TAPROOT), out.KeyOpening(), annex});
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_SCHNORR_SIG);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_key_path_bad_signature)
+{
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    Bytes sig{spend.Sign(out.out_key, SigVersion::TAPROOT)};
+    sig[0] ^= 0x01;
+    const auto [ok, err] = spend.Verify({sig, out.KeyOpening()});
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_SCHNORR_SIG);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_key_path_signature_by_another_key)
+{
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const auto [ok, err] = spend.Verify({spend.Sign(out.leaf_key, SigVersion::TAPROOT), out.KeyOpening()});
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_SCHNORR_SIG);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_key_path_witness_size)
+{
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const Bytes sig{spend.Sign(out.out_key, SigVersion::TAPROOT)};
+    auto [ok, err] = spend.Verify({Bytes{0x01}, sig, out.KeyOpening()});
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH3_KEYPATH_WITNESS_SIZE);
+    std::tie(ok, err) = spend.Verify({out.KeyOpening()});
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH3_KEYPATH_WITNESS_SIZE);
+}
+
+// --- Opening and commitment ---------------------------------------------
+
+BOOST_AUTO_TEST_CASE(qrh3_empty_witness)
+{
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const auto [ok, err] = spend.Verify({});
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_WITNESS_PROGRAM_WITNESS_EMPTY);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_opening_too_short)
+{
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    for (size_t size = 0; size < truenorth::QRH3_OPENING_MIN_SIZE; ++size) {
+        Bytes opening{out.KeyOpening()};
+        opening.resize(size);
+        const auto [ok, err] = spend.Verify({spend.Sign(out.out_key, SigVersion::TAPROOT), opening});
+        BOOST_CHECK(!ok);
+        BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH3_OPENING_SIZE);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_commitment_mismatch)
+{
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const Bytes sig{spend.Sign(out.out_key, SigVersion::TAPROOT)};
+    // A wrong pubkey, a wrong script_root and a wrong scheme_id each change
+    // the recomputed commitment.
+    for (size_t pos : {size_t{0}, size_t{2}, size_t{33}, size_t{34}, size_t{65}}) {
+        Bytes opening{out.KeyOpening()};
+        opening[pos] ^= 0x01;
+        const auto [ok, err] = spend.Verify({sig, opening});
+        BOOST_CHECK(!ok);
+        BOOST_CHECK_EQUAL(err, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_v2_commitment_presented_as_v3)
+{
+    CKey key;
+    key.MakeNewKey(true);
+    const Bytes pubkey{ToBytes(XOnlyPubKey{key.GetPubKey()})};
+    const uint256 v2{truenorth::ComputeQRHCommitment(truenorth::QRH_SCHEME_SCHNORR, pubkey, truenorth::QRH_EMPTY_SCRIPT_ROOT)};
+    const Spend spend{V3Script(v2)};
+    const Bytes opening{Opening(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH3_SPEND_KEY_PATH, truenorth::QRH_EMPTY_SCRIPT_ROOT, pubkey)};
+    const auto [ok, err] = spend.Verify({spend.Sign(key, SigVersion::TAPROOT), opening});
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
+}
+
+// --- spend_type and key size --------------------------------------------
+
+BOOST_AUTO_TEST_CASE(qrh3_revealed_opening_alone_never_spends)
+{
+    // Knowing an output's opening must never be enough to spend it, whatever
+    // spend_type the spender writes into it.
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    for (int spend_type = 0; spend_type <= 0xff; ++spend_type) {
+        const Bytes opening{Opening(truenorth::QRH_SCHEME_SCHNORR, uint8_t(spend_type), out.root, out.out_pubkey)};
+        const auto [ok, err] = spend.Verify({opening});
+        BOOST_CHECK_MESSAGE(!ok, "spend_type " << spend_type);
+        if (spend_type == truenorth::QRH3_SPEND_KEY_PATH) {
+            BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH3_KEYPATH_WITNESS_SIZE);
+        } else if (spend_type == truenorth::QRH3_SPEND_SCRIPT_PATH) {
+            BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH3_SCRIPTPATH_WITNESS_SIZE);
+        } else {
+            BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH3_SPEND_TYPE);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_unknown_spend_type_fails_whatever_lies_beneath)
+{
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const Bytes key_sig{spend.Sign(out.out_key, SigVersion::TAPROOT)};
+    const Stack script_path{out.ScriptPathStack(spend)};
+    for (int spend_type = 2; spend_type <= 0xff; ++spend_type) {
+        const Bytes opening{Opening(truenorth::QRH_SCHEME_SCHNORR, uint8_t(spend_type), out.root, out.out_pubkey)};
+        // A valid key-path signature beneath...
+        auto [ok, err] = spend.Verify({key_sig, opening});
+        BOOST_CHECK(!ok);
+        BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH3_SPEND_TYPE);
+        // ...or a valid script-path spend beneath.
+        Stack stack{script_path};
+        stack.back() = opening;
+        std::tie(ok, err) = spend.Verify(stack);
+        BOOST_CHECK(!ok);
+        BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH3_SPEND_TYPE);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_schnorr_key_must_be_32_bytes)
+{
+    // A commitment made over a 33-byte key opens correctly but fails the key
+    // size check on both spend types.
+    CKey key;
+    key.MakeNewKey(true);
+    const CPubKey full{key.GetPubKey()};
+    const Bytes pubkey(full.begin(), full.end());
+    BOOST_REQUIRE_EQUAL(pubkey.size(), 33U);
+    const uint256 root{uint256::ONE};
+    const Spend spend{V3Script(truenorth::QRH_SCHEME_SCHNORR, root, pubkey)};
+    for (uint8_t spend_type : {truenorth::QRH3_SPEND_KEY_PATH, truenorth::QRH3_SPEND_SCRIPT_PATH}) {
+        const auto [ok, err] = spend.Verify({Bytes(64, 0x01), Opening(truenorth::QRH_SCHEME_SCHNORR, spend_type, root, pubkey)});
+        BOOST_CHECK(!ok);
+        BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH_PUBKEY_SIZE);
+    }
+}
+
+// --- Scheme hook --------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE(qrh3_inactive_scheme_is_a_hook)
+{
+    // An inactive scheme succeeds at consensus once its commitment checks
+    // out, whatever its key size, spend_type or the rest of the witness, and
+    // is refused by policy.
+    const Bytes pq_key(1312, 0x5a); // ML-DSA-44 public key size
+    const uint256 root{uint256::ONE};
+    for (uint8_t scheme_id : {uint8_t{0x00}, uint8_t{0x02}, uint8_t{0x03}, uint8_t{0x04}, uint8_t{0x7e}}) {
+        const Spend spend{V3Script(scheme_id, root, pq_key)};
+        const Bytes opening{Opening(scheme_id, /*spend_type=*/0x07, root, pq_key)};
+        auto [ok, err] = spend.Verify({opening});
+        BOOST_CHECK(ok);
+        BOOST_CHECK_EQUAL(err, SCRIPT_ERR_OK);
+        std::tie(ok, err) = spend.Verify({opening}, FLAGS | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM);
+        BOOST_CHECK(!ok);
+        BOOST_CHECK_EQUAL(err, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_inactive_scheme_needs_the_commitment)
+{
+    // The hook fires only on the output's own commitment: changing the
+    // scheme_id in the opening of a 0x01 output does not reach it.
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const Bytes opening{Opening(0x02, truenorth::QRH3_SPEND_KEY_PATH, out.root, out.out_pubkey)};
+    const auto [ok, err] = spend.Verify({opening});
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
+}
+
+// --- Script path --------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE(qrh3_script_path_valid)
+{
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const auto [ok, err] = spend.Verify(out.ScriptPathStack(spend));
+    BOOST_CHECK(ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_OK);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_script_path_bad_signature)
+{
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    Stack stack{out.ScriptPathStack(spend)};
+    stack[0][5] ^= 0x01;
+    const auto [ok, err] = spend.Verify(stack);
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_SCHNORR_SIG);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_script_path_key_path_signature_does_not_fit)
+{
+    // A key-path signature (ext_flag 0) does not satisfy a tapscript
+    // CHECKSIG (ext_flag 1, leaf hash).
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    Stack stack{out.ScriptPathStack(spend)};
+    stack[0] = spend.Sign(out.leaf_key, SigVersion::TAPROOT);
+    const auto [ok, err] = spend.Verify(stack);
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_SCHNORR_SIG);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_script_path_false_leaf)
+{
+    // Leaf B is in the tree but evaluates to false.
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    Bytes control{truenorth::QRH3_LEAF_TAPSCRIPT};
+    control.insert(control.end(), out.leaf_a_hash.begin(), out.leaf_a_hash.end());
+    const auto [ok, err] = spend.Verify({Bytes(out.leaf_b.begin(), out.leaf_b.end()), control, out.ScriptOpening()});
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_EVAL_FALSE);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_script_path_witness_size)
+{
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const auto [ok, err] = spend.Verify({out.ControlA(), out.ScriptOpening()});
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH3_SCRIPTPATH_WITNESS_SIZE);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_script_path_control_size)
+{
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const Stack valid{out.ScriptPathStack(spend)};
+    // Empty, one byte short or long of a node, and 129 nodes.
+    for (size_t size : {size_t{0}, size_t{32}, size_t{34}, size_t{1 + 32 * 129}}) {
+        Stack stack{valid};
+        stack[2].resize(size, 0x00);
+        const auto [ok, err] = spend.Verify(stack);
+        BOOST_CHECK(!ok);
+        BOOST_CHECK_EQUAL(err, SCRIPT_ERR_TAPROOT_WRONG_CONTROL_SIZE);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_script_path_wrong_proof)
+{
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const Stack valid{out.ScriptPathStack(spend)};
+    // A wrong Merkle path node.
+    Stack stack{valid};
+    stack[2][1] ^= 0x01;
+    auto [ok, err] = spend.Verify(stack);
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH3_SCRIPT_ROOT_MISMATCH);
+    // A script not in the tree.
+    stack = valid;
+    stack[1].push_back(OP_NOP);
+    std::tie(ok, err) = spend.Verify(stack);
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH3_SCRIPT_ROOT_MISMATCH);
+    // A different leaf version, which changes the leaf hash.
+    stack = valid;
+    stack[2][0] = 0xc2;
+    std::tie(ok, err) = spend.Verify(stack);
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH3_SCRIPT_ROOT_MISMATCH);
+    // A missing path node.
+    stack = valid;
+    stack[2].resize(1);
+    std::tie(ok, err) = spend.Verify(stack);
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH3_SCRIPT_ROOT_MISMATCH);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_unknown_leaf_version_is_a_hook)
+{
+    // A single-leaf tree with a leaf version other than 0xc0, including odd
+    // ones, which BIP-341 cannot express: valid once the proof checks out,
+    // refused by policy.
+    CKey key;
+    key.MakeNewKey(true);
+    const Bytes pubkey{ToBytes(XOnlyPubKey{key.GetPubKey()})};
+    const CScript script{CScript() << OP_RETURN};
+    for (uint8_t leaf_version : {uint8_t{0xc1}, uint8_t{0xc2}, uint8_t{0x00}, uint8_t{0xff}}) {
+        const uint256 root{ComputeTapleafHash(leaf_version, script)};
+        const Spend spend{V3Script(truenorth::QRH_SCHEME_SCHNORR, root, pubkey)};
+        const Stack stack{Bytes(script.begin(), script.end()), Bytes{leaf_version},
+                          Opening(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH3_SPEND_SCRIPT_PATH, root, pubkey)};
+        auto [ok, err] = spend.Verify(stack);
+        BOOST_CHECK(ok);
+        BOOST_CHECK_EQUAL(err, SCRIPT_ERR_OK);
+        std::tie(ok, err) = spend.Verify(stack, FLAGS | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_TAPROOT_VERSION);
+        BOOST_CHECK(!ok);
+        BOOST_CHECK_EQUAL(err, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_TAPROOT_VERSION);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_op_success_in_tapscript)
+{
+    // Tapscript rules apply unchanged: OP_SUCCESSx succeeds at consensus.
+    CKey key;
+    key.MakeNewKey(true);
+    const Bytes pubkey{ToBytes(XOnlyPubKey{key.GetPubKey()})};
+    const CScript script{CScript() << opcodetype(0x50)}; // OP_SUCCESS80
+    const uint256 root{ComputeTapleafHash(truenorth::QRH3_LEAF_TAPSCRIPT, script)};
+    const Spend spend{V3Script(truenorth::QRH_SCHEME_SCHNORR, root, pubkey)};
+    const Stack stack{Bytes(script.begin(), script.end()), Bytes{truenorth::QRH3_LEAF_TAPSCRIPT},
+                      Opening(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH3_SPEND_SCRIPT_PATH, root, pubkey)};
+    auto [ok, err] = spend.Verify(stack);
+    BOOST_CHECK(ok);
+    std::tie(ok, err) = spend.Verify(stack, FLAGS | SCRIPT_VERIFY_DISCOURAGE_OP_SUCCESS);
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_DISCOURAGE_OP_SUCCESS);
+}
+
+// --- Dormant flag, other lengths, P2SH ------------------------------------
+
+BOOST_AUTO_TEST_CASE(qrh3_dormant_without_flag)
+{
+    // Before activation a v3 program is unencumbered at consensus: without
+    // SCRIPT_VERIFY_QRH3 any spend succeeds, whatever other flags are set,
+    // as for Taproot and v2 without their flags. Policy refuses it instead
+    // (qrh3_spends_are_non_standard).
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const Stack garbage{Bytes{0x01}};
+    const unsigned int pre{(FLAGS & ~SCRIPT_VERIFY_QRH3) | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM};
+    auto [ok, err] = spend.Verify(garbage, pre);
+    BOOST_CHECK(ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_OK);
+    // With the flag, the same witness fails.
+    std::tie(ok, err) = spend.Verify(garbage);
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH3_OPENING_SIZE);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_removing_flags_never_fails_a_passing_spend)
+{
+    // The invariant src/test/fuzz/script_flags.cpp asserts for every soft
+    // fork: a spend that passes with some flags passes with any subset.
+    // Checked for each kind of passing v3 spend, removing QRH3 while the
+    // discourage flags stay set.
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const Stack key_path{spend.Sign(out.out_key, SigVersion::TAPROOT), out.KeyOpening()};
+    const Stack script_path{out.ScriptPathStack(spend)};
+    const unsigned int all{FLAGS | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PUBKEYTYPE | SCRIPT_VERIFY_DISCOURAGE_OP_SUCCESS};
+    for (const Stack& stack : {key_path, script_path}) {
+        BOOST_CHECK(spend.Verify(stack, all).first);
+        BOOST_CHECK(spend.Verify(stack, all & ~SCRIPT_VERIFY_QRH3).first);
+        BOOST_CHECK(spend.Verify(stack, (all & ~SCRIPT_VERIFY_QRH3) | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM).first);
+        BOOST_CHECK(spend.Verify(stack, SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS).first);
+    }
+    // A hook spend, valid without the discourage flags.
+    const Bytes pq_key(64, 0x5a);
+    const Spend hook{V3Script(0x02, uint256::ONE, pq_key)};
+    const Stack hook_stack{Opening(0x02, 0x00, uint256::ONE, pq_key)};
+    BOOST_CHECK(hook.Verify(hook_stack).first);
+    BOOST_CHECK(hook.Verify(hook_stack, FLAGS & ~SCRIPT_VERIFY_QRH3).first);
+    BOOST_CHECK(hook.Verify(hook_stack, (FLAGS & ~SCRIPT_VERIFY_QRH3) | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM).first);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_spends_are_non_standard)
+{
+    // v3 is not active on any network, so policy refuses every native v3
+    // spend, valid or not. Other v3 lengths keep the generic treatment.
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    CCoinsView base;
+    CCoinsViewCache view{&base};
+    view.AddCoin(spend.tx.vin[0].prevout, Coin{spend.credit.vout[0], 1, false}, false);
+    CMutableTransaction tx{spend.tx};
+    tx.vin[0].scriptWitness.stack = {spend.Sign(out.out_key, SigVersion::TAPROOT), out.KeyOpening()};
+    BOOST_CHECK(!IsWitnessStandard(CTransaction(tx), view));
+
+    const Spend other{CScript() << OP_3 << Bytes(20, 0x11)};
+    CCoinsViewCache other_view{&base};
+    other_view.AddCoin(other.tx.vin[0].prevout, Coin{other.credit.vout[0], 1, false}, false);
+    CMutableTransaction other_tx{other.tx};
+    other_tx.vin[0].scriptWitness.stack = {Bytes{0x01}};
+    BOOST_CHECK(IsWitnessStandard(CTransaction(other_tx), other_view));
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_merkle_fold_matches_bip341_vectors)
+{
+    // v3 trees use BIP-341's TapLeaf and TapBranch unchanged; only the control
+    // block differs (no internal key, full-byte leaf version). Convert each
+    // control block in Bitcoin's BIP-341 wallet vectors to v3 form and check
+    // that it folds to the published Merkle root, then that a v3 output with
+    // that root accepts the proof (failing later, at the signature, or
+    // succeeding through the leaf-version hook).
+    UniValue tests;
+    tests.read(json_tests::bip341_wallet_vectors);
+    int checked{0};
+    for (const auto& vec : tests["scriptPubKey"].getValues()) {
+        if (vec["intermediary"]["merkleRoot"].isNull()) continue;
+        const Bytes root_bytes{ParseHex(vec["intermediary"]["merkleRoot"].get_str())};
+        const uint256 root{root_bytes};
+        const Bytes pubkey(32, 0x42);
+        const Spend spend{V3Script(truenorth::QRH_SCHEME_SCHNORR, root, pubkey)};
+        std::function<void(const UniValue&)> walk = [&](const UniValue& node) {
+            if (node.isNull()) return;
+            if (!node.isObject()) {
+                walk(node[0]);
+                walk(node[1]);
+                return;
+            }
+            const Bytes script{ParseHex(node["script"].get_str())};
+            const auto leaf_version{uint8_t(node["leafVersion"].getInt<int>())};
+            const Bytes taproot_control{ParseHex(vec["expected"]["scriptPathControlBlocks"][node["id"].getInt<int>()].get_str())};
+            Bytes control{uint8_t(taproot_control[0] & TAPROOT_LEAF_MASK)};
+            control.insert(control.end(), taproot_control.begin() + TAPROOT_CONTROL_BASE_SIZE, taproot_control.end());
+            BOOST_CHECK_EQUAL(control[0], leaf_version);
+            BOOST_CHECK_EQUAL(HexStr(ComputeQRH3ScriptRoot(control, ComputeTapleafHash(leaf_version, script))), HexStr(root_bytes));
+            const auto [ok, err] = spend.Verify({Bytes(64, 0x01), script, control,
+                                                 Opening(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH3_SPEND_SCRIPT_PATH, root, pubkey)});
+            BOOST_CHECK(err != SCRIPT_ERR_QRH3_SCRIPT_ROOT_MISMATCH);
+            BOOST_CHECK(err != SCRIPT_ERR_TAPROOT_WRONG_CONTROL_SIZE);
+            BOOST_CHECK_EQUAL(ok, leaf_version != truenorth::QRH3_LEAF_TAPSCRIPT);
+            ++checked;
+        };
+        walk(vec["given"]["scriptTree"]);
+    }
+    BOOST_CHECK_GE(checked, 10);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_other_program_lengths_are_not_v3)
+{
+    const Spend spend{CScript() << OP_3 << Bytes(20, 0x11)};
+    auto [ok, err] = spend.Verify({Bytes{0x01}});
+    BOOST_CHECK(ok);
+    std::tie(ok, err) = spend.Verify({Bytes{0x01}}, FLAGS | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM);
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_p2sh_wrapped_is_not_v3)
+{
+    const TreeOutput out;
+    const CScript redeem{out.ScriptPubKey()};
+    const Spend spend{CScript() << OP_HASH160 << ToByteVector(Hash160(redeem)) << OP_EQUAL};
+    const CScript script_sig{CScript() << Bytes(redeem.begin(), redeem.end())};
+    const auto [ok, err] = spend.Verify({Bytes{0x01}}, FLAGS, &script_sig);
+    BOOST_CHECK(ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_OK);
+}
+
+// --- Mixed inputs ---------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE(qrh3_mixed_with_v0_input)
+{
+    // One P2WPKH input and one v3 input in the same transaction, without
+    // forcing the precomputation: both the BIP-143 and the BIP-341 data must
+    // be prepared, or the checker hits HandleMissingData's assert.
+    CKey v0_key;
+    v0_key.MakeNewKey(true);
+    const CPubKey v0_pubkey{v0_key.GetPubKey()};
+    const CScript v0_spk{CScript() << OP_0 << ToByteVector(v0_pubkey.GetID())};
+    const TreeOutput out;
+    const CAmount amount{10 * COIN};
+
+    CMutableTransaction credit;
+    credit.vin.emplace_back();
+    credit.vin[0].scriptSig = CScript() << OP_0 << OP_0;
+    credit.vout.emplace_back(amount, v0_spk);
+    credit.vout.emplace_back(amount, out.ScriptPubKey());
+
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint{credit.GetHash(), 0});
+    tx.vin.emplace_back(COutPoint{credit.GetHash(), 1});
+    tx.vout.emplace_back(2 * amount, CScript() << OP_TRUE);
+    tx.vin[0].scriptWitness.stack = {Bytes{0x00}};
+    tx.vin[1].scriptWitness.stack = {Bytes{0x00}};
+    PrecomputedTransactionData txdata;
+    txdata.Init(CTransaction(tx), std::vector<CTxOut>{credit.vout[0], credit.vout[1]}, /*force=*/false);
+
+    // Input 0: P2WPKH.
+    const CScript script_code{CScript() << OP_DUP << OP_HASH160 << ToByteVector(v0_pubkey.GetID()) << OP_EQUALVERIFY << OP_CHECKSIG};
+    const uint256 v0_hash{SignatureHash(script_code, tx, 0, SIGHASH_ALL, amount, SigVersion::WITNESS_V0, &txdata)};
+    Bytes v0_sig;
+    BOOST_REQUIRE(v0_key.Sign(v0_hash, v0_sig));
+    v0_sig.push_back(SIGHASH_ALL);
+    CScriptWitness v0_witness;
+    v0_witness.stack = {v0_sig, Bytes(v0_pubkey.begin(), v0_pubkey.end())};
+
+    // Input 1: v3 key path.
+    ScriptExecutionData execdata;
+    execdata.m_annex_init = true;
+    execdata.m_annex_present = false;
+    uint256 v3_hash;
+    BOOST_REQUIRE(SignatureHashSchnorr(v3_hash, execdata, CTransaction(tx), 1, SIGHASH_DEFAULT, SigVersion::TAPROOT, txdata, MissingDataBehavior::FAIL));
+    Bytes v3_sig(64);
+    const uint256 aux{};
+    BOOST_REQUIRE(out.out_key.SignSchnorr(v3_hash, v3_sig, nullptr, aux));
+    CScriptWitness v3_witness;
+    v3_witness.stack = {v3_sig, out.KeyOpening()};
+
+    ScriptError err;
+    BOOST_CHECK(VerifyScript(CScript{}, v0_spk, &v0_witness, FLAGS,
+                             MutableTransactionSignatureChecker{&tx, 0, amount, txdata, MissingDataBehavior::ASSERT_FAIL}, &err));
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_OK);
+    BOOST_CHECK(VerifyScript(CScript{}, out.ScriptPubKey(), &v3_witness, FLAGS,
+                             MutableTransactionSignatureChecker{&tx, 1, amount, txdata, MissingDataBehavior::ASSERT_FAIL}, &err));
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_OK);
+}
+
+BOOST_AUTO_TEST_SUITE_END()

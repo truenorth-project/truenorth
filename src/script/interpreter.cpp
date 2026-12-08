@@ -1413,10 +1413,11 @@ void PrecomputedTransactionData::Init(const T& txTo, std::vector<CTxOut>&& spent
         if (!txTo.vin[inpos].scriptWitness.IsNull()) {
             if (m_spent_outputs_ready && m_spent_outputs[inpos].scriptPubKey.size() == 2 + WITNESS_V1_TAPROOT_SIZE &&
                 (m_spent_outputs[inpos].scriptPubKey[0] == OP_1 ||
-                 m_spent_outputs[inpos].scriptPubKey[0] == OP_2)) {
+                 m_spent_outputs[inpos].scriptPubKey[0] == OP_2 ||
+                 m_spent_outputs[inpos].scriptPubKey[0] == OP_3)) {
                 // Treat every witness-bearing spend with 34-byte scriptPubKey that starts with OP_1 as a Taproot
-                // spend, and OP_2 (with 32-byte program) as P2QRH -- both use the BIP-341 sighash, so the same
-                // precomputation is needed. Without this, HandleMissingData(ASSERT_FAIL) aborts inside
+                // spend, and OP_2 and OP_3 (with 32-byte program) as P2QRH v2 and v3 -- all use the BIP-341
+                // sighash, so the same precomputation is needed (doc/p2qrh-v3.md). Without this, HandleMissingData(ASSERT_FAIL) aborts inside
                 // SignatureHashSchnorr during mempool script validation. See doc/p2qrh.md.
                 // This only works if spent_outputs was provided as well, but if it wasn't, actual validation
                 // will fail anyway. Note that this branch may trigger for scriptPubKeys that aren't actually segwit
@@ -1900,6 +1901,21 @@ uint256 ComputeTaprootMerkleRoot(std::span<const unsigned char> control, const u
     return k;
 }
 
+uint256 ComputeQRH3ScriptRoot(std::span<const unsigned char> control, const uint256& tapleaf_hash)
+{
+    assert(control.size() >= truenorth::QRH3_CONTROL_BASE_SIZE);
+    assert(control.size() <= truenorth::QRH3_CONTROL_MAX_SIZE);
+    assert((control.size() - truenorth::QRH3_CONTROL_BASE_SIZE) % truenorth::QRH3_CONTROL_NODE_SIZE == 0);
+
+    // As ComputeTaprootMerkleRoot, but the path starts right after the leaf
+    // version byte: a v3 control block carries no internal key.
+    uint256 k = tapleaf_hash;
+    for (size_t pos = truenorth::QRH3_CONTROL_BASE_SIZE; pos < control.size(); pos += truenorth::QRH3_CONTROL_NODE_SIZE) {
+        k = ComputeTapbranchHash(k, control.subspan(pos, truenorth::QRH3_CONTROL_NODE_SIZE));
+    }
+    return k;
+}
+
 static bool VerifyTaprootCommitment(const std::vector<unsigned char>& control, const std::vector<unsigned char>& program, const uint256& tapleaf_hash)
 {
     assert(control.size() >= TAPROOT_CONTROL_BASE_SIZE);
@@ -2005,6 +2021,112 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
             return false; // serror is set
         }
         return set_success(serror);
+    } else if (witversion == 3 && program.size() == WITNESS_V3_QRH_SIZE && !is_p2sh) {
+        // P2QRH v3: 32-byte non-P2SH witness v3 program, a tagged-hash
+        // commitment to (scheme_id, script_root, pubkey), spendable by key
+        // path or script path. The numbered steps are those of
+        // doc/p2qrh-v3.md "Consensus validation".
+        //
+        // Without SCRIPT_VERIFY_QRH3 any spend succeeds, as for Taproot and
+        // v2 without their flags, whatever other flags are set: removing a
+        // flag must never turn a passing spend into a failing one. Refusing
+        // v3 spends before activation is policy's job (IsWitnessStandard).
+        if (!(flags & SCRIPT_VERIFY_QRH3)) return set_success(serror);
+        if (stack.size() == 0) return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_WITNESS_EMPTY);
+
+        // 1. Remove an annex, if present (same convention as BIP-341 and v2).
+        if (stack.size() >= 2 && !stack.back().empty() && stack.back()[0] == ANNEX_TAG) {
+            const valtype& annex = SpanPopBack(stack);
+            execdata.m_annex_hash = (HashWriter{} << annex).GetSHA256();
+            execdata.m_annex_present = true;
+        } else {
+            execdata.m_annex_present = false;
+        }
+        execdata.m_annex_init = true;
+
+        // 2. The top element is the opening:
+        //    scheme_id (1) || spend_type (1) || script_root (32) || pubkey (rest).
+        const valtype& opening = SpanPopBack(stack);
+        if (opening.size() < truenorth::QRH3_OPENING_MIN_SIZE) {
+            return set_error(serror, SCRIPT_ERR_QRH3_OPENING_SIZE);
+        }
+        const uint8_t scheme_id = opening[0];
+        const uint8_t spend_type = opening[1];
+        const uint256 script_root{std::span{opening}.subspan(2, uint256::size())};
+        const std::span<const unsigned char> pubkey{std::span{opening}.subspan(2 + uint256::size())};
+
+        // 3. The opening must recompute the committed program. This runs
+        //    before every hook: nothing succeeds without opening the
+        //    output's own commitment.
+        const uint256 commitment = truenorth::ComputeQRH3Commitment(scheme_id, script_root, pubkey);
+        if (memcmp(commitment.begin(), program.data(), WITNESS_V3_QRH_SIZE) != 0) {
+            return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
+        }
+
+        // 4. Hook: an inactive scheme succeeds. scheme_id is committed in the
+        //    program, so only the output's owner could have chosen it. Policy
+        //    refuses it until a soft fork gives the scheme rules.
+        if (!truenorth::IsQRH3SchemeActive(scheme_id)) {
+            if (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM) {
+                return set_error(serror, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM);
+            }
+            return set_success(serror);
+        }
+
+        // 5. spend_type is not committed, so anyone who has seen the opening
+        //    can choose it: an unknown value fails rather than acting as a
+        //    hook. The key must have the scheme's size on either spend type.
+        if (spend_type != truenorth::QRH3_SPEND_KEY_PATH && spend_type != truenorth::QRH3_SPEND_SCRIPT_PATH) {
+            return set_error(serror, SCRIPT_ERR_QRH3_SPEND_TYPE);
+        }
+        if (pubkey.size() != truenorth::QRH3SchemePubkeySize(scheme_id)) {
+            return set_error(serror, SCRIPT_ERR_QRH_PUBKEY_SIZE);
+        }
+
+        if (spend_type == truenorth::QRH3_SPEND_KEY_PATH) {
+            // 6. Key path: exactly one element remains, a BIP-340 signature
+            //    over the BIP-341 key-path signature hash (ext_flag 0).
+            if (stack.size() != 1) return set_error(serror, SCRIPT_ERR_QRH3_KEYPATH_WITNESS_SIZE);
+            if (!checker.CheckSchnorrSignature(stack.front(), pubkey, SigVersion::TAPROOT, execdata, serror)) {
+                return false; // serror is set
+            }
+            return set_success(serror);
+        }
+
+        // 7. Script path.
+        // 7.1 A control block and a script remain on top of the script inputs.
+        if (stack.size() < 2) return set_error(serror, SCRIPT_ERR_QRH3_SCRIPTPATH_WITNESS_SIZE);
+        const valtype& control = SpanPopBack(stack);
+        const valtype& script = SpanPopBack(stack);
+        // 7.2 The control block is leaf_version || path, 1 + 32*m bytes,
+        //     m <= 128. There is no internal key and no parity bit, so
+        //     leaf_version is a full byte.
+        if (control.size() < truenorth::QRH3_CONTROL_BASE_SIZE || control.size() > truenorth::QRH3_CONTROL_MAX_SIZE ||
+            ((control.size() - truenorth::QRH3_CONTROL_BASE_SIZE) % truenorth::QRH3_CONTROL_NODE_SIZE) != 0) {
+            return set_error(serror, SCRIPT_ERR_TAPROOT_WRONG_CONTROL_SIZE);
+        }
+        const uint8_t leaf_version = control[0];
+        // 7.3 Fold the path into the leaf hash with TapBranch, as BIP-341
+        //     does; the result must be the committed script_root.
+        execdata.m_tapleaf_hash = ComputeTapleafHash(leaf_version, script);
+        if (ComputeQRH3ScriptRoot(control, execdata.m_tapleaf_hash) != script_root) {
+            return set_error(serror, SCRIPT_ERR_QRH3_SCRIPT_ROOT_MISMATCH);
+        }
+        execdata.m_tapleaf_hash_init = true;
+        // 7.4 Hook: a leaf version other than tapscript succeeds. It is in
+        //     the leaf hash the proof just tied to script_root.
+        if (leaf_version != truenorth::QRH3_LEAF_TAPSCRIPT) {
+            if (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_TAPROOT_VERSION) {
+                return set_error(serror, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_TAPROOT_VERSION);
+            }
+            return set_success(serror);
+        }
+        // 7.5 Execute as tapscript (BIP-342). The validation weight budget
+        //     counts the whole witness, opening and annex included.
+        exec_script = CScript(script.begin(), script.end());
+        execdata.m_validation_weight_left = ::GetSerializeSize(witness.stack) + VALIDATION_WEIGHT_OFFSET;
+        execdata.m_validation_weight_left_init = true;
+        return ExecuteWitnessScript(stack, exec_script, flags, SigVersion::TAPSCRIPT, checker, execdata, serror);
     } else if (witversion == 1 && program.size() == WITNESS_V1_TAPROOT_SIZE && !is_p2sh) {
         // BIP341 Taproot: 32-byte non-P2SH witness v1 program (which encodes a P2C-tweaked pubkey)
         if (!(flags & SCRIPT_VERIFY_TAPROOT)) return set_success(serror);

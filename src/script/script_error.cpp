@@ -123,6 +123,16 @@ std::string ScriptErrorString(const ScriptError serror)
             return "P2QRH scheme id is not active";
         case SCRIPT_ERR_QRH_PUBKEY_SIZE:
             return "P2QRH public key has the wrong size for its scheme";
+        case SCRIPT_ERR_QRH3_OPENING_SIZE:
+            return "P2QRH v3 opening is shorter than 34 bytes";
+        case SCRIPT_ERR_QRH3_SPEND_TYPE:
+            return "P2QRH v3 spend type is not key path or script path";
+        case SCRIPT_ERR_QRH3_KEYPATH_WITNESS_SIZE:
+            return "P2QRH v3 key path needs exactly one element under the opening";
+        case SCRIPT_ERR_QRH3_SCRIPTPATH_WITNESS_SIZE:
+            return "P2QRH v3 script path needs a script and a control block under the opening";
+        case SCRIPT_ERR_QRH3_SCRIPT_ROOT_MISMATCH:
+            return "P2QRH v3 Merkle path does not lead to the committed script root";
         case SCRIPT_ERR_UNKNOWN_ERROR:
         case SCRIPT_ERR_ERROR_COUNT:
         default: break;

@@ -343,6 +343,17 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
                 return false;
             }
         }
+
+        // P2QRH v3 (witness v3, 32 bytes, not P2SH-wrapped; see
+        // doc/p2qrh-v3.md) is not active on any network: until it is, every
+        // v3 spend is non-standard. The interpreter accepts any v3 spend when
+        // SCRIPT_VERIFY_QRH3 is off, so this, not
+        // DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM, is what keeps them out of
+        // the mempool. Other v3 lengths and P2SH-wrapped v3 are still refused
+        // by that flag, as every upgradable witness program is.
+        if (witnessversion == 3 && witnessprogram.size() == WITNESS_V3_QRH_SIZE && !p2sh) {
+            return false;
+        }
     }
     return true;
 }

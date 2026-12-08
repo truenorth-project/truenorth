@@ -147,6 +147,11 @@ enum : uint32_t {
     // type (see doc/p2qrh.md).
     SCRIPT_VERIFY_QRH = (1U << 21),
 
+    // Support P2QRH v3 -- witness v3 with key path, script path and upgrade
+    // hooks (see doc/p2qrh-v3.md). Not active on any network yet; without it
+    // a witness v3 program is an unencumbered upgradable witness program.
+    SCRIPT_VERIFY_QRH3 = (1U << 22),
+
     // Constants to point to the highest flag in use. Add new flags above this line.
     //
     SCRIPT_VERIFY_END_MARKER
@@ -232,6 +237,7 @@ static constexpr size_t WITNESS_V0_SCRIPTHASH_SIZE = 32;
 static constexpr size_t WITNESS_V0_KEYHASH_SIZE = 20;
 static constexpr size_t WITNESS_V1_TAPROOT_SIZE = 32;
 static constexpr size_t WITNESS_V2_QRH_SIZE = 32; //!< P2QRH commitment size; see doc/p2qrh.md
+static constexpr size_t WITNESS_V3_QRH_SIZE = 32; //!< P2QRH v3 commitment size; see doc/p2qrh-v3.md
 
 static constexpr uint8_t TAPROOT_LEAF_MASK = 0xfe;
 static constexpr uint8_t TAPROOT_LEAF_TAPSCRIPT = 0xc0;
@@ -367,6 +373,10 @@ uint256 ComputeTapbranchHash(std::span<const unsigned char> a, std::span<const u
 /** Compute the BIP341 taproot script tree Merkle root from control block and leaf hash.
  *  Requires control block to have valid length (33 + k*32, with k in {0,1,..,128}). */
 uint256 ComputeTaprootMerkleRoot(std::span<const unsigned char> control, const uint256& tapleaf_hash);
+
+/** Compute the P2QRH v3 script root from a v3 control block (leaf_version ||
+ *  path, 1 + 32*m bytes, m <= 128) and a leaf hash; see doc/p2qrh-v3.md. */
+uint256 ComputeQRH3ScriptRoot(std::span<const unsigned char> control, const uint256& tapleaf_hash);
 
 bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* error = nullptr);
 bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* error = nullptr);
