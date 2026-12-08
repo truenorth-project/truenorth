@@ -173,8 +173,13 @@ spend it.
 
 For an active scheme the script path does not depend on the scheme: the script
 runs as tapscript and the committed key is not used. Post-quantum signatures
-inside scripts come through tapscript's unknown public key types or a new leaf
-version, not through `scheme_id`.
+inside scripts need a new leaf version or an `OP_SUCCESSx` opcode, not
+`scheme_id`. Tapscript's unknown public key types cannot carry them: tapscript
+keeps the 520-byte limit on every stack element, and every NIST post-quantum
+signature is larger (2,420 bytes for ML-DSA-44, about 666 for Falcon-512,
+7,856 for SLH-DSA-128s). A new leaf version defines its own limits, and a soft
+fork that gives an `OP_SUCCESSx` opcode a meaning can lift the limit for the
+scripts that contain it, which today succeed before the limit is checked.
 
 ### Script errors
 
@@ -304,7 +309,7 @@ consensus and refused by policy keeps it open.
 | Key path, scheme `0x01` | none: one BIP-340 signature | nothing (as Taproot's key path); add a new scheme instead |
 | Control block size and Merkle proof | fail | nothing: this is the security of the leaf-version hook |
 | `leaf_version` | other than `0xc0`: succeed | new script languages |
-| Tapscript (`0xc0`) | `OP_SUCCESSx`, unknown key types: succeed | new opcodes and key types, as in Taproot |
+| Tapscript (`0xc0`) | `OP_SUCCESSx`, unknown key types: succeed | new opcodes, as in Taproot, and new key types whose signatures fit the 520-byte element limit, which no NIST post-quantum signature does; those need an `OP_SUCCESSx` opcode or a new leaf version |
 | Annex | accepted, committed in the sighash | new per-input data |
 
 ## No mainnet use before activation

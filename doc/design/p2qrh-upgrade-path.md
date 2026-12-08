@@ -154,9 +154,12 @@ has nothing to build on. This is the state until A ships, not a separate path.
 - [ ] Wallet rules: never create v3 outputs on mainnet before activation, and
       never create an address for an inactive scheme. Whether and when
       `getnewaddress` moves from v2 to v3 by default.
-- [ ] Once tapscript has a post-quantum key type, wallets add a post-quantum
-      fallback leaf to v3 outputs by default, so that disabling elliptic-curve
-      signatures later would not freeze them.
+- [ ] Once scripts can check a post-quantum signature, wallets add a
+      post-quantum fallback leaf to v3 outputs by default, so that disabling
+      elliptic-curve signatures later would not freeze them. That needs a new
+      leaf version or an `OP_SUCCESSx` opcode: under tapscript's 520-byte
+      stack element limit, an unknown public key type cannot carry a
+      post-quantum signature.
 - [ ] Activation: method, height, notice period, and the testnet4 period
       before it.
 - [ ] An **Upgradability** section stating, for each consensus rule, what a
@@ -177,6 +180,80 @@ Tests that must exist before activation:
 - [ ] Wallet vectors for v3 in the format of
       `src/test/data/p2qrh_wallet_vectors.json`.
 
+## Choosing a post-quantum scheme
+
+**Status:** not decided (2026-12-07). The registry's labels for `0x02` to
+`0x04` are reservations. Nothing enforces them, and they can be renumbered or
+reassigned until a scheme activates.
+
+### What can be undone
+
+- **Adding a scheme** is a soft fork in a free `scheme_id`, as many times as
+  needed. v3 outputs move to it with an ordinary transaction.
+- **Activating one** cannot be undone in practice. An output's commitment fixes
+  its scheme, and no rule can move it to another. Disabling an active scheme
+  is a soft fork that freezes every output still committed to it, and the
+  scheme's code stays in consensus permanently to validate past blocks.
+
+So the decision that matters is mainnet activation. Everything before it,
+including a reserved number, a regtest prototype and a testnet4 period, can be
+dropped.
+
+Coins at rest do not depend on this decision. A v2 or v3 output reveals no
+public key until it is spent, whatever attack eventually works on the key.
+
+### Criteria
+
+A scheme activates on mainnet only once these are settled:
+
+1. **Bitcoin's direction.** BIP-360 leaves signature schemes out. Whichever
+   scheme Bitcoin adopts will get the libraries, hardware wallet support and
+   review that a smaller chain cannot produce alone.
+2. **Hardware wallet support** for the scheme.
+3. **An implementation fit for consensus:** verification that gives the same
+   result on every platform (no floating point), small enough to vendor and
+   review as libsecp256k1 is, passing NIST's test vectors, under a license
+   compatible with MIT.
+4. **Cryptanalysis:** no weakening of the scheme at the chosen parameter set.
+   The NSA advisory of 2026-12-02 and the accompanying CISA statement report
+   cryptographic weaknesses whose details are unpublished; whatever becomes
+   public about them is weighed here.
+5. **Cost:** witness size and verification time per input, and their effect
+   on block validation time on the slowest supported hardware.
+
+If a scheme has to activate before these settle, the hedge is a hybrid scheme
+that requires both a BIP-340 signature and a post-quantum one. An output under
+it survives a break of either half. Under v3 it is one more `scheme_id`.
+
+### Prototype: ML-DSA on regtest
+
+The prototype measures what integrating a post-quantum scheme costs, before
+one is chosen. It chooses nothing and stays off master. It needs v3 to be
+activatable on regtest first.
+
+1. Vendor an ML-DSA implementation, chosen on criterion 3, and check it
+   against NIST's test vectors in a unit test.
+2. Give scheme `0x02` rules behind its own script flag, set only on regtest:
+   a 1,312-byte key (ML-DSA-44), and a key-path signature verified with
+   ML-DSA. The opening is then 1,346 bytes.
+3. Define the signature message: BIP-341's, with the scheme bound in through
+   ML-DSA's context string or a new tag. Decide which hash types apply and
+   whether the signature carries a hash-type byte.
+4. Measure:
+   - witness size per key-path input, about 3,940 weight units against 297
+     for a v3 BIP-340 key-path input;
+   - verification time against BIP-340, and validation time for a block full
+     of ML-DSA spends, on the slowest supported hardware;
+   - the same for ML-DSA-65 (1,952-byte keys, 3,309-byte signatures) and for
+     a hybrid BIP-340 and ML-DSA-44 scheme.
+5. Work out policy: the exact opening size, how many inputs fit a standard
+   transaction (about 100 under the 400,000 weight unit limit), and how the
+   validation budget should charge a post-quantum signature.
+6. Create, fund and spend a `0x02` output end to end on regtest, with
+   signatures from a test-only signer.
+7. Write up the findings against the criteria above. No prototype code enters
+   master's consensus code until a scheme is chosen.
+
 ## Review rule
 
 For every consensus rule, new or changed, a review states what a future soft
@@ -195,3 +272,5 @@ signature.
   a fallback height.
 - When wallets stop creating v2 addresses by default.
 - How to word the change for exchanges and other integrators.
+- Which post-quantum scheme activates first, and when (see
+  [Choosing a post-quantum scheme](#choosing-a-post-quantum-scheme)).
