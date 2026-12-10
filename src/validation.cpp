@@ -901,12 +901,15 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return false; // state filled in by CheckTxInputs
     }
 
-    if (m_pool.m_opts.require_standard && !AreInputsStandard(tx, m_view)) {
+    // P2QRH v3 spends are standard only once v3 is active for the next block.
+    const bool qrh3_active{DeploymentActiveAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman, Consensus::DEPLOYMENT_QRH3)};
+
+    if (m_pool.m_opts.require_standard && !AreInputsStandard(tx, m_view, qrh3_active)) {
         return state.Invalid(TxValidationResult::TX_INPUTS_NOT_STANDARD, "bad-txns-nonstandard-inputs");
     }
 
     // Check for non-standard witnesses.
-    if (tx.HasWitness() && m_pool.m_opts.require_standard && !IsWitnessStandard(tx, m_view)) {
+    if (tx.HasWitness() && m_pool.m_opts.require_standard && !IsWitnessStandard(tx, m_view, qrh3_active)) {
         return state.Invalid(TxValidationResult::TX_WITNESS_MUTATED, "bad-witness-nonstandard");
     }
 
@@ -2373,6 +2376,12 @@ static unsigned int GetBlockScriptFlags(const CBlockIndex& block_index, const Ch
     // Enforce BIP147 NULLDUMMY (activated simultaneously with segwit)
     if (DeploymentActiveAt(block_index, chainman, Consensus::DEPLOYMENT_SEGWIT)) {
         flags |= SCRIPT_VERIFY_NULLDUMMY;
+    }
+
+    // Enforce P2QRH v3 (doc/p2qrh-v3.md). Not scheduled on any network;
+    // regtest can set a height with -testactivationheight=qrh3@<height>.
+    if (DeploymentActiveAt(block_index, chainman, Consensus::DEPLOYMENT_QRH3)) {
+        flags |= SCRIPT_VERIFY_QRH3;
     }
 
     return flags;

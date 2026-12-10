@@ -102,6 +102,7 @@ public:
         consensus.BIP66Height = 1;
         consensus.CSVHeight = 1;
         consensus.SegwitHeight = 1;
+        consensus.QRH3Height = std::numeric_limits<int>::max(); // P2QRH v3: not scheduled
         consensus.MinBIP9WarningHeight = 0;
         // Difficulty floor. NOT Bitcoin's value: Bitcoin's mainnet powLimit
         // (00000000ffff...) assumes SHA256 ASICs and demands ~4.3e9 hashes per
@@ -313,6 +314,7 @@ public:
         consensus.BIP66Height = 1;
         consensus.CSVHeight = 1;
         consensus.SegwitHeight = 1;
+        consensus.QRH3Height = std::numeric_limits<int>::max(); // P2QRH v3: not scheduled
         consensus.MinBIP9WarningHeight = 0;
         // TrueNorth testnet3 powLimit -- permissive (regtest-style) so a
         // single CPU miner can keep the chain alive even at low hashrate.
@@ -429,6 +431,7 @@ public:
         consensus.BIP66Height = 1;
         consensus.CSVHeight = 1;
         consensus.SegwitHeight = 1;
+        consensus.QRH3Height = std::numeric_limits<int>::max(); // P2QRH v3: not scheduled
         consensus.MinBIP9WarningHeight = 0;
         // testnet4 powLimit -- same permissive floor as testnet3 for the same
         // reason (no realistic hashrate floor yet).
@@ -600,6 +603,7 @@ public:
         consensus.BIP66Height = 1;
         consensus.CSVHeight = 1;
         consensus.SegwitHeight = 1;
+        consensus.QRH3Height = std::numeric_limits<int>::max(); // P2QRH v3: not scheduled
         consensus.nPowTargetTimespan = 90 * 120; // 90-block LWMA window (informational; LWMA retargets per block)
         consensus.nPowTargetSpacing = 120; // 2 minutes
         consensus.fPowAllowMinDifficultyBlocks = false;
@@ -686,6 +690,7 @@ public:
         consensus.BIP66Height = 1;  // Always active unless overridden
         consensus.CSVHeight = 1;    // Always active unless overridden
         consensus.SegwitHeight = 0; // Always active unless overridden
+        consensus.QRH3Height = std::numeric_limits<int>::max(); // Never, unless set by -testactivationheight=qrh3@<height>
         consensus.MinBIP9WarningHeight = 0;
         consensus.powLimit = uint256{"7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"};
         consensus.nPowTargetTimespan = 24 * 60 * 60; // one day
@@ -751,6 +756,9 @@ public:
                 break;
             case Consensus::BuriedDeployment::DEPLOYMENT_CSV:
                 consensus.CSVHeight = int{height};
+                break;
+            case Consensus::BuriedDeployment::DEPLOYMENT_QRH3:
+                consensus.QRH3Height = int{height};
                 break;
             }
         }

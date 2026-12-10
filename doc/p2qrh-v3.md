@@ -294,6 +294,11 @@ For `scheme_id=0x01`, policy also requires an opening of exactly 66 bytes
 (1 + 1 + 32 + 32), and applies BIP-342's script-path policy limits (stack item
 size and the rest) as for Taproot.
 
+The mempool checks every v3 spend against the v3 rules on every chain, active
+or not, as Bitcoin Core did for Taproot before its activation. A node that
+relays non-standard transactions therefore still accepts only v3 spends that
+are valid both with and without v3.
+
 ## Upgradability
 
 For each rule, what a later soft fork can add on top of it. A rule that fails
@@ -334,6 +339,11 @@ Open; septentrion's decision after review of this specification. To settle:
 
 Testnet4 and regtest can enable v3 from a height in the implementing release,
 so it can be tested long before mainnet.
+
+The implementation activates v3 at a per-chain height (`QRH3Height`), unset
+on every network. Regtest sets one with
+`-testactivationheight=qrh3@<height>`, and `getdeploymentinfo` lists `qrh3`
+on any chain where a height is set.
 
 ## Wallet and descriptor support
 

@@ -149,7 +149,7 @@ has nothing to build on. This is the state until A ships, not a separate path.
       (annex tag), `0x00` and `0xFF` never assigned.
 - [ ] Sighash for `0x01` follows BIP-341; each later scheme defines its own,
       binding the `scheme_id`.
-- [ ] Policy: spends with an unknown `scheme_id` or leaf version, and any
+- [x] Policy: spends with an unknown `scheme_id` or leaf version, and any
       annex, are non-standard.
 - [ ] Wallet rules: never create v3 outputs on mainnet before activation, and
       never create an address for an inactive scheme. Whether and when
@@ -175,7 +175,7 @@ Tests that must exist before activation:
 - [ ] An unknown `scheme_id` or leaf version with a matching commitment
       succeeds under consensus rules and is refused by policy.
 - [ ] v2 behaviour is unchanged (the existing P2QRH vectors still pass).
-- [ ] Before activation: v3 spends are accepted by consensus and refused by
+- [x] Before activation: v3 spends are accepted by consensus and refused by
       policy, on every chain.
 - [ ] Wallet vectors for v3 in the format of
       `src/test/data/p2qrh_wallet_vectors.json`.

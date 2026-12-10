@@ -93,6 +93,12 @@ bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet)
         addressRet = qrh;
         return true;
     }
+    case TxoutType::WITNESS_V3_QRH: {
+        // No v3 destination type yet: encode it as any witness program of an
+        // unknown version, as before v3 had a TxoutType.
+        addressRet = WitnessUnknown{3, vSolutions[0]};
+        return true;
+    }
     case TxoutType::ANCHOR: {
         addressRet = PayToAnchor();
         return true;

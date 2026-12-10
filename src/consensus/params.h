@@ -27,8 +27,12 @@ enum BuriedDeployment : int16_t {
     DEPLOYMENT_DERSIG,
     DEPLOYMENT_CSV,
     DEPLOYMENT_SEGWIT,
+    // P2QRH v3 (doc/p2qrh-v3.md). Height-activated but not buried: no network
+    // has scheduled it, and the activation method is still open (see
+    // doc/design/p2qrh-upgrade-path.md).
+    DEPLOYMENT_QRH3,
 };
-constexpr bool ValidDeployment(BuriedDeployment dep) { return dep <= DEPLOYMENT_SEGWIT; }
+constexpr bool ValidDeployment(BuriedDeployment dep) { return dep <= DEPLOYMENT_QRH3; }
 
 enum DeploymentPos : uint16_t {
     DEPLOYMENT_TESTDUMMY,
@@ -103,6 +107,10 @@ struct Params {
      * Note that segwit v0 script rules are enforced on all blocks except the
      * BIP 16 exception blocks. */
     int SegwitHeight;
+    /** Block height at which P2QRH v3 (SCRIPT_VERIFY_QRH3, doc/p2qrh-v3.md)
+     * becomes active. std::numeric_limits<int>::max() means never: no network
+     * has scheduled it. */
+    int QRH3Height{std::numeric_limits<int>::max()};
     /** Don't warn about unknown BIP 9 activations below this height.
      * This prevents us from warning about the CSV and segwit activations. */
     int MinBIP9WarningHeight;
@@ -192,6 +200,8 @@ struct Params {
             return CSVHeight;
         case DEPLOYMENT_SEGWIT:
             return SegwitHeight;
+        case DEPLOYMENT_QRH3:
+            return QRH3Height;
         } // no default case, so the compiler can warn about missing cases
         return std::numeric_limits<int>::max();
     }

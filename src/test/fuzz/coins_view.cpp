@@ -252,7 +252,7 @@ void TestCoinsView(FuzzedDataProvider& fuzzed_data_provider, CCoinsView& backend
                 assert(expected_code_path);
             },
             [&] {
-                (void)AreInputsStandard(CTransaction{random_mutable_transaction}, coins_view_cache);
+                (void)AreInputsStandard(CTransaction{random_mutable_transaction}, coins_view_cache, /*qrh3_active=*/fuzzed_data_provider.ConsumeBool());
             },
             [&] {
                 TxValidationState state;
@@ -297,7 +297,7 @@ void TestCoinsView(FuzzedDataProvider& fuzzed_data_provider, CCoinsView& backend
                 (void)GetTransactionSigOpCost(transaction, coins_view_cache, flags);
             },
             [&] {
-                (void)IsWitnessStandard(CTransaction{random_mutable_transaction}, coins_view_cache);
+                (void)IsWitnessStandard(CTransaction{random_mutable_transaction}, coins_view_cache, /*qrh3_active=*/fuzzed_data_provider.ConsumeBool());
             });
     }
 }

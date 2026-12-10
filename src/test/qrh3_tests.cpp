@@ -6,6 +6,7 @@
 // doc/p2qrh-v3.md. v2 behaviour is covered by truenorth_tests.cpp and
 // p2qrh_vector_tests.cpp, which this file leaves unchanged.
 
+#include <addresstype.h>
 #include <coins.h>
 #include <consensus/amount.h>
 #include <crypto/sha256.h>
@@ -17,6 +18,7 @@
 #include <script/interpreter.h>
 #include <script/script.h>
 #include <script/script_error.h>
+#include <script/solver.h>
 #include <test/data/bip341_wallet_vectors.json.h>
 #include <test/util/setup_common.h>
 #include <truenorth/qrh.h>
@@ -578,7 +580,7 @@ BOOST_AUTO_TEST_CASE(qrh3_dormant_without_flag)
     // Before activation a v3 program is unencumbered at consensus: without
     // SCRIPT_VERIFY_QRH3 any spend succeeds, whatever other flags are set,
     // as for Taproot and v2 without their flags. Policy refuses it instead
-    // (qrh3_spends_are_non_standard).
+    // (qrh3_spends_are_non_standard_before_activation).
     const TreeOutput out;
     const Spend spend{out.ScriptPubKey()};
     const Stack garbage{Bytes{0x01}};
@@ -618,25 +620,112 @@ BOOST_AUTO_TEST_CASE(qrh3_removing_flags_never_fails_a_passing_spend)
     BOOST_CHECK(hook.Verify(hook_stack, (FLAGS & ~SCRIPT_VERIFY_QRH3) | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM).first);
 }
 
-BOOST_AUTO_TEST_CASE(qrh3_spends_are_non_standard)
+namespace {
+//! Run both input standardness checks on a spend of spend's output.
+bool IsStandardSpend(const Spend& spend, const Stack& stack, bool qrh3_active)
 {
-    // v3 is not active on any network, so policy refuses every native v3
-    // spend, valid or not. Other v3 lengths keep the generic treatment.
-    const TreeOutput out;
-    const Spend spend{out.ScriptPubKey()};
     CCoinsView base;
     CCoinsViewCache view{&base};
     view.AddCoin(spend.tx.vin[0].prevout, Coin{spend.credit.vout[0], 1, false}, false);
     CMutableTransaction tx{spend.tx};
-    tx.vin[0].scriptWitness.stack = {spend.Sign(out.out_key, SigVersion::TAPROOT), out.KeyOpening()};
-    BOOST_CHECK(!IsWitnessStandard(CTransaction(tx), view));
+    tx.vin[0].scriptWitness.stack = stack;
+    const CTransaction ctx{tx};
+    return AreInputsStandard(ctx, view, qrh3_active) && IsWitnessStandard(ctx, view, qrh3_active);
+}
+} // namespace
 
+BOOST_AUTO_TEST_CASE(qrh3_output_type)
+{
+    // A 32-byte witness v3 program is its own output type, standard to create
+    // and encoded as a witness address of version 3. Other v3 lengths stay
+    // unknown witness programs.
+    const TreeOutput out;
+    const CScript spk{out.ScriptPubKey()};
+    std::vector<Bytes> solutions;
+    BOOST_CHECK_EQUAL(Solver(spk, solutions), TxoutType::WITNESS_V3_QRH);
+    BOOST_REQUIRE_EQUAL(solutions.size(), 1U);
+    BOOST_CHECK(solutions[0] == Bytes(spk.begin() + 2, spk.end()));
+    BOOST_CHECK_EQUAL(GetTxnOutputType(TxoutType::WITNESS_V3_QRH), "witness_v3_qrh");
+    TxoutType type;
+    BOOST_CHECK(IsStandard(spk, type));
+    CTxDestination dest;
+    BOOST_REQUIRE(ExtractDestination(spk, dest));
+    BOOST_CHECK(std::get<WitnessUnknown>(dest) == (WitnessUnknown{3, solutions[0]}));
+    BOOST_CHECK(GetScriptForDestination(dest) == spk);
+
+    for (const size_t len : {2, 20, 31, 33, 40}) {
+        BOOST_CHECK_EQUAL(Solver(CScript() << OP_3 << Bytes(len, 0x11), solutions), TxoutType::WITNESS_UNKNOWN);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_policy_flags)
+{
+    // The mempool checks v3 spends against the v3 rules on every chain, so
+    // that even a node relaying non-standard transactions only accepts v3
+    // spends that are valid with and without v3. Block validity does not use
+    // the flag until activation.
+    BOOST_CHECK(STANDARD_SCRIPT_VERIFY_FLAGS & SCRIPT_VERIFY_QRH3);
+    BOOST_CHECK(!(MANDATORY_SCRIPT_VERIFY_FLAGS & SCRIPT_VERIFY_QRH3));
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_spends_are_non_standard_before_activation)
+{
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const Stack key_path{spend.Sign(out.out_key, SigVersion::TAPROOT), out.KeyOpening()};
+    const Stack script_path{out.ScriptPathStack(spend)};
+    for (const Stack& stack : {key_path, script_path}) {
+        BOOST_CHECK(!IsStandardSpend(spend, stack, /*qrh3_active=*/false));
+        BOOST_CHECK(IsStandardSpend(spend, stack, /*qrh3_active=*/true));
+    }
+    // Other v3 lengths are unknown witness programs whether or not v3 is active.
     const Spend other{CScript() << OP_3 << Bytes(20, 0x11)};
-    CCoinsViewCache other_view{&base};
-    other_view.AddCoin(other.tx.vin[0].prevout, Coin{other.credit.vout[0], 1, false}, false);
-    CMutableTransaction other_tx{other.tx};
-    other_tx.vin[0].scriptWitness.stack = {Bytes{0x01}};
-    BOOST_CHECK(IsWitnessStandard(CTransaction(other_tx), other_view));
+    BOOST_CHECK(!IsStandardSpend(other, {Bytes{0x01}}, /*qrh3_active=*/false));
+    BOOST_CHECK(!IsStandardSpend(other, {Bytes{0x01}}, /*qrh3_active=*/true));
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_policy_after_activation)
+{
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const Bytes sig{spend.Sign(out.out_key, SigVersion::TAPROOT)};
+    const auto standard = [&](const Stack& stack) { return IsStandardSpend(spend, stack, /*qrh3_active=*/true); };
+
+    // An annex, on either path.
+    const Bytes annex{ANNEX_TAG, 0x00};
+    BOOST_CHECK(!standard({sig, out.KeyOpening(), annex}));
+    Stack script_path{out.ScriptPathStack(spend)};
+    script_path.push_back(annex);
+    BOOST_CHECK(!standard(script_path));
+
+    // An opening longer than 66 bytes for scheme 0x01.
+    Bytes long_opening{out.KeyOpening()};
+    long_opening.push_back(0x00);
+    BOOST_CHECK(!standard({sig, long_opening}));
+
+    // An inactive scheme.
+    const Bytes pq_key(1312, 0x5a);
+    const Spend hook{V3Script(0x02, uint256::ONE, pq_key)};
+    BOOST_CHECK(!IsStandardSpend(hook, {Bytes(2420, 0x01), Opening(0x02, truenorth::QRH3_SPEND_KEY_PATH, uint256::ONE, pq_key)}, /*qrh3_active=*/true));
+
+    // A leaf version other than tapscript.
+    Stack unknown_leaf{out.ScriptPathStack(spend)};
+    unknown_leaf[2][0] = 0xc2;
+    BOOST_CHECK(!standard(unknown_leaf));
+
+    // Tapscript stack items: 80 bytes is standard, 81 is not. Policy looks at
+    // the shape only, so the leaf need not consume them.
+    for (const size_t size : {80, 81}) {
+        Stack stack{out.ScriptPathStack(spend)};
+        stack.insert(stack.begin(), Bytes(size, 0x01));
+        BOOST_CHECK_EQUAL(standard(stack), size <= MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE);
+    }
+
+    // Malformed spends, already invalid by consensus, are refused too. (An
+    // empty witness is left to consensus, as for every witness program.)
+    BOOST_CHECK(!standard({Bytes(33, 0x01)}));
+    BOOST_CHECK(!standard({out.ScriptOpening()}));
+    BOOST_CHECK(!standard({Bytes{0x51}, Bytes{}, out.ScriptOpening()}));
 }
 
 BOOST_AUTO_TEST_CASE(qrh3_merkle_fold_matches_bip341_vectors)

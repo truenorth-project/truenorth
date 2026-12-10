@@ -18,6 +18,7 @@
 #include <script/solver.h>
 #include <serialize.h>
 #include <span.h>
+#include <truenorth/qrh.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -210,7 +211,7 @@ static bool CheckSigopsBIP54(const CTransaction& tx, const CCoinsViewCache& inpu
  *
  * We also check the total number of non-witness sigops across the whole transaction, as per BIP54.
  */
-bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
+bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs, bool qrh3_active)
 {
     if (tx.IsCoinBase()) {
         return true; // Coinbases don't use vin normally
@@ -231,6 +232,10 @@ bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
             // this type of NONSTANDARD transaction earlier in transaction
             // validation.
             return false;
+        } else if (whichType == TxoutType::WITNESS_V3_QRH && !qrh3_active) {
+            // P2QRH v3 is not active: refuse its spends, as for any witness
+            // version not yet defined.
+            return false;
         } else if (whichType == TxoutType::SCRIPTHASH) {
             std::vector<std::vector<unsigned char> > stack;
             // convert the scriptSig into a stack, so we can inspect the redeemScript
@@ -248,7 +253,7 @@ bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
     return true;
 }
 
-bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
+bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs, bool qrh3_active)
 {
     if (tx.IsCoinBase())
         return true; // Coinbases are skipped
@@ -344,15 +349,38 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
             }
         }
 
-        // P2QRH v3 (witness v3, 32 bytes, not P2SH-wrapped; see
-        // doc/p2qrh-v3.md) is not active on any network: until it is, every
-        // v3 spend is non-standard. The interpreter accepts any v3 spend when
-        // SCRIPT_VERIFY_QRH3 is off, so this, not
-        // DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM, is what keeps them out of
-        // the mempool. Other v3 lengths and P2SH-wrapped v3 are still refused
-        // by that flag, as every upgradable witness program is.
+        // P2QRH v3 policy (witness v3, 32 bytes, not P2SH-wrapped; see
+        // doc/p2qrh-v3.md "Policy"). Other v3 lengths and P2SH-wrapped v3 are
+        // refused by DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM, as every
+        // upgradable witness program is.
         if (witnessversion == 3 && witnessprogram.size() == WITNESS_V3_QRH_SIZE && !p2sh) {
-            return false;
+            // Until v3 is active, every v3 spend is non-standard.
+            if (!qrh3_active) return false;
+            std::span stack{tx.vin[i].scriptWitness.stack};
+            // No annexes, as for Taproot and v2.
+            if (stack.size() >= 2 && !stack.back().empty() && stack.back()[0] == ANNEX_TAG) return false;
+            // The opening: scheme_id, spend_type, script_root, pubkey.
+            if (stack.empty()) return false; // already invalid by consensus rules
+            const auto& opening = SpanPopBack(stack);
+            if (opening.size() < truenorth::QRH3_OPENING_MIN_SIZE) return false; // already invalid by consensus rules
+            const uint8_t scheme_id{opening[0]};
+            // Inactive schemes are upgrade hooks (also refused through
+            // DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM).
+            if (!truenorth::IsQRH3SchemeActive(scheme_id)) return false;
+            // An opening of exactly the scheme's size: 66 bytes for 0x01.
+            if (opening.size() != truenorth::QRH3_OPENING_MIN_SIZE + truenorth::QRH3SchemePubkeySize(scheme_id)) return false;
+            if (opening[1] == truenorth::QRH3_SPEND_SCRIPT_PATH) {
+                if (stack.size() < 2) return false; // already invalid by consensus rules
+                const auto& control_block = SpanPopBack(stack);
+                SpanPopBack(stack);                      // Ignore script
+                if (control_block.empty()) return false; // already invalid by consensus rules
+                // Unknown leaf versions are upgrade hooks (also refused
+                // through DISCOURAGE_UPGRADABLE_TAPROOT_VERSION).
+                if (control_block[0] != truenorth::QRH3_LEAF_TAPSCRIPT) return false;
+                for (const auto& item : stack) {
+                    if (item.size() > MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE) return false;
+                }
+            }
         }
     }
     return true;
