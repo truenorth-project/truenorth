@@ -89,7 +89,8 @@ struct Spend {
 
     //! BIP-340 signature over the BIP-341 message: key path (TAPROOT) or
     //! script path (TAPSCRIPT, with the leaf hash and no code separator).
-    Bytes Sign(const CKey& key, SigVersion sigversion, const uint256* leaf_hash = nullptr, const Bytes* annex = nullptr) const
+    //! A hash type other than SIGHASH_DEFAULT is appended, as BIP-341 says.
+    Bytes Sign(const CKey& key, SigVersion sigversion, const uint256* leaf_hash = nullptr, const Bytes* annex = nullptr, uint8_t hash_type = SIGHASH_DEFAULT) const
     {
         ScriptExecutionData execdata;
         execdata.m_annex_init = true;
@@ -102,10 +103,11 @@ struct Spend {
             execdata.m_codeseparator_pos = 0xFFFFFFFF;
         }
         uint256 sighash;
-        BOOST_REQUIRE(SignatureHashSchnorr(sighash, execdata, CTransaction(tx), 0, SIGHASH_DEFAULT, sigversion, txdata, MissingDataBehavior::FAIL));
+        BOOST_REQUIRE(SignatureHashSchnorr(sighash, execdata, CTransaction(tx), 0, hash_type, sigversion, txdata, MissingDataBehavior::FAIL));
         Bytes sig(64);
         const uint256 aux{};
         BOOST_REQUIRE(key.SignSchnorr(sighash, sig, /*merkle_root=*/nullptr, aux));
+        if (hash_type != SIGHASH_DEFAULT) sig.push_back(hash_type);
         return sig;
     }
 
@@ -574,6 +576,128 @@ BOOST_AUTO_TEST_CASE(qrh3_op_success_in_tapscript)
 }
 
 // --- Dormant flag, other lengths, P2SH ------------------------------------
+
+BOOST_AUTO_TEST_CASE(qrh3_hash_types)
+{
+    // v3 signatures take BIP-341's hash types on both paths: 64 bytes for
+    // the default, 65 with any other valid type named in the last byte.
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const Bytes leaf{out.leaf_a.begin(), out.leaf_a.end()};
+    for (const uint8_t hash_type : {0x01, 0x02, 0x03, 0x81, 0x82, 0x83}) {
+        const Bytes key_sig{spend.Sign(out.out_key, SigVersion::TAPROOT, nullptr, nullptr, hash_type)};
+        BOOST_CHECK_EQUAL(key_sig.size(), 65U);
+        BOOST_CHECK(spend.Verify({key_sig, out.KeyOpening()}).first);
+        const Bytes leaf_sig{spend.Sign(out.leaf_key, SigVersion::TAPSCRIPT, &out.leaf_a_hash, nullptr, hash_type)};
+        BOOST_CHECK(spend.Verify({leaf_sig, leaf, out.ControlA(), out.ScriptOpening()}).first);
+
+        // A signature does not verify under another hash type.
+        Bytes relabelled{key_sig};
+        relabelled.back() = hash_type == 0x01 ? 0x02 : 0x01;
+        BOOST_CHECK_EQUAL(spend.Verify({relabelled, out.KeyOpening()}).second, SCRIPT_ERR_SCHNORR_SIG);
+    }
+    // The appended byte must be a hash type, and not the default.
+    for (const uint8_t bad : {0x00, 0x04, 0x80, 0x84, 0xff}) {
+        Bytes key_sig{spend.Sign(out.out_key, SigVersion::TAPROOT)};
+        key_sig.push_back(bad);
+        BOOST_CHECK_EQUAL(spend.Verify({key_sig, out.KeyOpening()}).second, SCRIPT_ERR_SCHNORR_SIG_HASHTYPE);
+        Bytes leaf_sig{spend.Sign(out.leaf_key, SigVersion::TAPSCRIPT, &out.leaf_a_hash)};
+        leaf_sig.push_back(bad);
+        BOOST_CHECK_EQUAL(spend.Verify({leaf_sig, leaf, out.ControlA(), out.ScriptOpening()}).second, SCRIPT_ERR_SCHNORR_SIG_HASHTYPE);
+    }
+    // No other signature sizes.
+    for (const size_t size : {1, 63, 66}) {
+        BOOST_CHECK_EQUAL(spend.Verify({Bytes(size, 0x01), out.KeyOpening()}).second, SCRIPT_ERR_SCHNORR_SIG_SIZE);
+        BOOST_CHECK_EQUAL(spend.Verify({Bytes(size, 0x01), leaf, out.ControlA(), out.ScriptOpening()}).second, SCRIPT_ERR_SCHNORR_SIG_SIZE);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_script_path_validation_weight)
+{
+    // BIP-342's budget: every executed signature check with a signature
+    // costs 50, out of the serialized size of the witness plus 50. For v3
+    // the witness includes the opening, and an annex if there is one. The
+    // leaf checks one signature several times.
+    CKey out_key, leaf_key;
+    out_key.MakeNewKey(true);
+    leaf_key.MakeNewKey(true);
+    const Bytes out_pubkey{ToBytes(XOnlyPubKey{out_key.GetPubKey()})};
+    const auto within_budget = [](int checks, const Stack& stack) {
+        return 50 * checks <= static_cast<int64_t>(GetSerializeSize(stack)) + 50;
+    };
+    int passed{0}, failed{0}, rescued{0};
+    for (int checks = 1; checks <= 8; ++checks) {
+        CScript leaf;
+        leaf << ToBytes(XOnlyPubKey{leaf_key.GetPubKey()});
+        for (int i = 1; i < checks; ++i)
+            leaf << OP_2DUP << OP_CHECKSIGVERIFY;
+        leaf << OP_CHECKSIG;
+        // A tree of this one leaf: the root is its hash and the path is empty.
+        const uint256 root{ComputeTapleafHash(truenorth::QRH3_LEAF_TAPSCRIPT, leaf)};
+        const Spend spend{V3Script(truenorth::QRH_SCHEME_SCHNORR, root, out_pubkey)};
+        const Bytes opening{Opening(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH3_SPEND_SCRIPT_PATH, root, out_pubkey)};
+        const Bytes control{truenorth::QRH3_LEAF_TAPSCRIPT};
+        const Stack stack{spend.Sign(leaf_key, SigVersion::TAPSCRIPT, &root), Bytes(leaf.begin(), leaf.end()), control, opening};
+
+        const auto [ok, err] = spend.Verify(stack);
+        BOOST_CHECK_EQUAL(ok, within_budget(checks, stack));
+        if (ok) {
+            ++passed;
+            continue;
+        }
+        ++failed;
+        BOOST_CHECK_EQUAL(err, SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT);
+
+        // An annex adds its size to the budget.
+        const Bytes annex(49, ANNEX_TAG);
+        const Stack padded{spend.Sign(leaf_key, SigVersion::TAPSCRIPT, &root, &annex), Bytes(leaf.begin(), leaf.end()), control, opening, annex};
+        const bool padded_ok{spend.Verify(padded).first};
+        BOOST_CHECK_EQUAL(padded_ok, within_budget(checks, padded));
+        if (padded_ok) ++rescued;
+    }
+    BOOST_CHECK_GE(passed, 2);
+    BOOST_CHECK_GE(failed, 2);
+    BOOST_CHECK_GE(rescued, 1);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_script_path_proof_depths)
+{
+    // A path may be empty, for a tree of one leaf, and at most 128 nodes long.
+    CKey out_key;
+    out_key.MakeNewKey(true);
+    const Bytes out_pubkey{ToBytes(XOnlyPubKey{out_key.GetPubKey()})};
+    const CScript leaf{CScript() << OP_TRUE};
+    uint256 node{ComputeTapleafHash(truenorth::QRH3_LEAF_TAPSCRIPT, leaf)};
+    Bytes control{truenorth::QRH3_LEAF_TAPSCRIPT};
+    for (size_t depth = 0; depth <= truenorth::QRH3_CONTROL_MAX_NODE_COUNT; ++depth) {
+        if (depth == 0 || depth == 1 || depth == truenorth::QRH3_CONTROL_MAX_NODE_COUNT) {
+            const Spend spend{V3Script(truenorth::QRH_SCHEME_SCHNORR, node, out_pubkey)};
+            const auto [ok, err] = spend.Verify({Bytes(leaf.begin(), leaf.end()), control,
+                                                 Opening(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH3_SPEND_SCRIPT_PATH, node, out_pubkey)});
+            BOOST_CHECK_MESSAGE(ok, ScriptErrorString(err));
+            BOOST_CHECK_EQUAL(control.size(), truenorth::QRH3_CONTROL_BASE_SIZE + truenorth::QRH3_CONTROL_NODE_SIZE * depth);
+        }
+        const Bytes sibling(32, static_cast<unsigned char>(depth + 1));
+        control.insert(control.end(), sibling.begin(), sibling.end());
+        node = ComputeTapbranchHash(node, sibling);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_scheme_0x50_reads_as_an_annex)
+{
+    // scheme_id is the first byte of the opening, and an element starting
+    // with 0x50 on top of another is an annex. That is why the registry
+    // never assigns 0x50: above a signature, such an opening is taken for an
+    // annex, and the signature for the opening.
+    CKey key;
+    key.MakeNewKey(true);
+    const Bytes pubkey{ToBytes(XOnlyPubKey{key.GetPubKey()})};
+    const Spend spend{V3Script(ANNEX_TAG, uint256::ONE, pubkey)};
+    const Bytes opening{Opening(ANNEX_TAG, truenorth::QRH3_SPEND_KEY_PATH, uint256::ONE, pubkey)};
+    const auto [ok, err] = spend.Verify({spend.Sign(key, SigVersion::TAPROOT), opening});
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
+}
 
 BOOST_AUTO_TEST_CASE(qrh3_dormant_without_flag)
 {
