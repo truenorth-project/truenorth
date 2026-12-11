@@ -359,7 +359,8 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs,
             std::span stack{tx.vin[i].scriptWitness.stack};
             // No annexes, as for Taproot and v2.
             if (stack.size() >= 2 && !stack.back().empty() && stack.back()[0] == ANNEX_TAG) return false;
-            // The opening: scheme_id, spend_type, script_root, pubkey.
+            // The opening: scheme_id, spend_type, script_root, and the key
+            // (key path) or its hash (script path).
             if (stack.empty()) return false; // already invalid by consensus rules
             const auto& opening = SpanPopBack(stack);
             if (opening.size() < truenorth::QRH3_OPENING_MIN_SIZE) return false; // already invalid by consensus rules
@@ -367,8 +368,13 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs,
             // Inactive schemes are upgrade hooks (also refused through
             // DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM).
             if (!truenorth::IsQRH3SchemeActive(scheme_id)) return false;
-            // An opening of exactly the scheme's size: 66 bytes for 0x01.
-            if (opening.size() != truenorth::QRH3_OPENING_MIN_SIZE + truenorth::QRH3SchemePubkeySize(scheme_id)) return false;
+            // An opening of exactly the expected size: with the key hash on
+            // the script path, with a key of the scheme's size otherwise.
+            // Both are 66 bytes for 0x01.
+            const size_t opening_size{opening[1] == truenorth::QRH3_SPEND_SCRIPT_PATH ?
+                                          truenorth::QRH3_SCRIPT_PATH_OPENING_SIZE :
+                                          truenorth::QRH3_OPENING_MIN_SIZE + truenorth::QRH3SchemePubkeySize(scheme_id)};
+            if (opening.size() != opening_size) return false;
             if (opening[1] == truenorth::QRH3_SPEND_SCRIPT_PATH) {
                 if (stack.size() < 2) return false; // already invalid by consensus rules
                 const auto& control_block = SpanPopBack(stack);

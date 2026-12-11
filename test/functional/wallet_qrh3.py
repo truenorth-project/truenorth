@@ -53,7 +53,8 @@ def v3_script_for(xpub, path):
         chaincode, pubkey = derive_public(chaincode, pubkey, index)
     xonly = pubkey[1:]
     root = TaggedHash("TrueNorth/QRH/v3/NoTree", chaincode + xonly)
-    commitment = TaggedHash("TrueNorth/QRH/v3", bytes([SCHEME_SCHNORR]) + root + xonly)
+    key_hash = TaggedHash("TrueNorth/QRH/v3/Key", xonly)
+    commitment = TaggedHash("TrueNorth/QRH/v3", bytes([SCHEME_SCHNORR]) + root + key_hash)
     return "5320" + commitment.hex()
 
 
@@ -216,7 +217,11 @@ class WalletQRH3Test(BitcoinTestFramework):
         assert_equal(witness[2][0], LEAF_TAPSCRIPT)
         assert_equal(witness[3][0], SCHEME_SCHNORR)
         assert_equal(witness[3][1], SPEND_SCRIPT_PATH)
-        assert_equal(witness[3][34:], bytes.fromhex(H_POINT))
+        # A script-path spend publishes the hash of the committed key, and
+        # the key nowhere.
+        assert_equal(len(witness[3]), 66)
+        assert_equal(witness[3][34:], TaggedHash("TrueNorth/QRH/v3/Key", bytes.fromhex(H_POINT)))
+        assert all(bytes.fromhex(H_POINT) not in item for item in witness)
 
         block = self.generate(node, 1)[0]
         assert_equal(node.getrawmempool(), [])

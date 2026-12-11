@@ -1661,7 +1661,7 @@ protected:
             spenddata.script_root = builder.GetSpendData().merkle_root;
             spenddata.tree = std::move(builder);
         }
-        const uint256 commitment{truenorth::ComputeQRH3Commitment(spenddata.scheme_id, spenddata.script_root, xpk)};
+        const uint256 commitment{spenddata.Commitment()};
         out.qrh3_spend_data[commitment] = std::move(spenddata);
         return Vector(GetScriptForDestination(WitnessV3QRH{commitment}));
     }
@@ -1742,7 +1742,7 @@ protected:
         spenddata.scheme_id = truenorth::QRH_SCHEME_SCHNORR;
         spenddata.pubkey = xpk;
         spenddata.script_root = m_script_root;
-        const uint256 commitment{truenorth::ComputeQRH3Commitment(spenddata.scheme_id, spenddata.script_root, xpk)};
+        const uint256 commitment{spenddata.Commitment()};
         out.qrh3_spend_data[commitment] = std::move(spenddata);
         return Vector(GetScriptForDestination(WitnessV3QRH{commitment}));
     }

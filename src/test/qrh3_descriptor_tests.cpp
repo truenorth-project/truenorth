@@ -83,9 +83,18 @@ uint256 NoTreeRoot(const CExtPubKey& key)
     return hasher.GetSHA256();
 }
 
+//! The key hash, written out from the specification:
+//! TaggedHash("TrueNorth/QRH/v3/Key", pubkey).
+uint256 KeyHash(const XOnlyPubKey& key)
+{
+    HashWriter hasher{TaggedHash("TrueNorth/QRH/v3/Key")};
+    hasher.write(std::as_bytes(std::span{key}));
+    return hasher.GetSHA256();
+}
+
 CScript V3Script(const uint256& script_root, const XOnlyPubKey& key)
 {
-    return CScript() << OP_3 << ToByteVector(truenorth::ComputeQRH3Commitment(truenorth::QRH_SCHEME_SCHNORR, script_root, key));
+    return CScript() << OP_3 << ToByteVector(truenorth::ComputeQRH3Commitment(truenorth::QRH_SCHEME_SCHNORR, script_root, KeyHash(key)));
 }
 
 uint256 CommitmentOf(const CScript& script)
@@ -151,7 +160,7 @@ BOOST_FIXTURE_TEST_SUITE(qrh3_descriptor_tests, BasicTestingSetup)
 BOOST_AUTO_TEST_CASE(qrh3_address_encoding)
 {
     // The table in doc/p2qrh-v3.md "Address encoding".
-    const uint256 commitment{truenorth::ComputeQRH3Commitment(truenorth::QRH_SCHEME_SCHNORR, uint256::ONE, Bytes(32, 0x42))};
+    const uint256 commitment{truenorth::ComputeQRH3Commitment(truenorth::QRH_SCHEME_SCHNORR, uint256::ONE, uint256{Bytes(32, 0x42)})};
     const std::vector<std::tuple<ChainType, std::string, size_t>> chains{
         {ChainType::MAIN, "north", 65},
         {ChainType::TESTNET, "tnorth", 66},
@@ -529,6 +538,10 @@ BOOST_AUTO_TEST_CASE(qrh3_signing)
         BOOST_REQUIRE(out.GetQRH3SpendData(CommitmentOf(script), spenddata));
         BOOST_CHECK(stack[3] == spenddata.Opening(truenorth::QRH3_SPEND_SCRIPT_PATH));
         BOOST_CHECK_EQUAL(stack[3][1], truenorth::QRH3_SPEND_SCRIPT_PATH);
+        // The opening carries the hash of the committed key, not the key.
+        BOOST_CHECK_EQUAL(stack[3].size(), truenorth::QRH3_SCRIPT_PATH_OPENING_SIZE);
+        const uint256 key_hash{KeyHash(XOnlyPubKey::NUMS_H)};
+        BOOST_CHECK(Bytes(stack[3].begin() + 34, stack[3].end()) == Bytes(key_hash.begin(), key_hash.end()));
     }
 
     // A leaf that needs two signatures (BIP-342's OP_CHECKSIGADD).

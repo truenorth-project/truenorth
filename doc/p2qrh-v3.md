@@ -13,7 +13,8 @@ spent two ways:
 
 - **Key path:** one signature from the committed key.
 - **Script path:** a script from the committed tree, executed as tapscript
-  (BIP-342), with a Merkle proof that it belongs to the tree (BIP-341).
+  (BIP-342), with a Merkle proof that it belongs to the tree (BIP-341). A
+  script-path spend reveals only a hash of the committed key, never the key.
 
 And it can be extended without a hard fork. An inactive `scheme_id` or an
 unknown leaf version succeeds once the commitment and, for a script path, the
@@ -60,7 +61,8 @@ Wallets should show both v2 and v3 as "P2QRH"; where the difference matters
 ## Commitment
 
 ```
-commitment = TaggedHash("TrueNorth/QRH/v3", scheme_id || script_root || pubkey)
+key_hash   = TaggedHash("TrueNorth/QRH/v3/Key", pubkey)
+commitment = TaggedHash("TrueNorth/QRH/v3", scheme_id || script_root || key_hash)
 ```
 
 - `TaggedHash(tag, m) = SHA256(SHA256(tag) || SHA256(tag) || m)`, as defined in
@@ -71,10 +73,21 @@ commitment = TaggedHash("TrueNorth/QRH/v3", scheme_id || script_root || pubkey)
   ([No-tree outputs](#no-tree-outputs)).
 - `pubkey`: the scheme's public key encoding, of any length. For
   `scheme_id=0x01` it is a 32-byte BIP-340 x-only key.
+- `key_hash`: 32 bytes.
 
-`script_root` comes before `pubkey` so the encoding is unambiguous whatever
-the key's length: the first byte is the scheme, the next 32 are the root, and
-the rest is the key. SHA-256 commits to the message length.
+The commitment is made over a hash of the key, not the key (decided
+2026-12-11), so that a script-path spend can open it without publishing the
+key:
+
+- A spend through a script leaves the key path closed to anyone who only saw
+  that spend. That matters most for a post-quantum leaf: if the opening
+  carried the key, such a spend would expose the elliptic-curve key while the
+  transaction waits for confirmation, and for as long as the address holds
+  other coins.
+- A script-path opening is 66 bytes under every scheme, including schemes
+  whose keys are kilobytes long.
+
+Every committed field has a fixed size, so the encoding is unambiguous.
 
 The tag differs from v2's `"TrueNorth/QRH/v1"` and the construction differs too
 (tagged hash, field order), so a v2 and a v3 commitment can never be the same
@@ -86,14 +99,23 @@ The top element of every v3 witness, after removing an optional annex, is the
 **opening**:
 
 ```
-opening = scheme_id (1 byte) || spend_type (1 byte) || script_root (32 bytes) || pubkey (rest)
+opening = scheme_id (1 byte) || spend_type (1 byte) || script_root (32 bytes) || key_data (rest)
 ```
 
-It is at least 34 bytes. It carries everything needed to recompute the
-commitment, in a layout fixed for every present and future scheme and spend
-type. `spend_type` is not part of the commitment: the spender chooses it, and
-so can anyone who has seen the opening. That is why an unknown `spend_type` is
-invalid rather than a hook (step 5).
+`key_data` is the 32-byte `key_hash` when `spend_type = 0x01` (script path),
+and `pubkey` for every other `spend_type`.
+
+The opening is at least 34 bytes, and exactly 66 on the script path. It
+carries everything needed to recompute the commitment, in a layout fixed for
+every present and future scheme and spend type. `spend_type` is not part of
+the commitment: the spender chooses it, and so can anyone who has seen the
+opening. That is why an unknown `spend_type` is invalid rather than a hook
+(step 5). It does decide how `key_data` is read, so an opening made for one
+path does not open the commitment on the other: a key read as a key hash, or
+a key hash read as a key, gives a different commitment. Someone who saw a
+key-path opening can compute the script-path one, and still needs a script
+from the tree, its proof and its inputs. Someone who saw a script-path opening
+cannot compute the key-path one.
 
 **Key path** (`spend_type = 0x00`), bottom to top:
 
@@ -113,7 +135,7 @@ invalid rather than a hook (step 5).
 
 `path` is the Merkle path from the script's leaf to `script_root`, each 32-byte
 node as in BIP-341's control block. v3's control block has no internal key and
-no parity bit: the key is in the opening, and nothing is tweaked. Without the
+no parity bit: the opening stands for the key, and nothing is tweaked. Without the
 parity bit, `leaf_version` is a full byte, so odd values are available, unlike
 BIP-341.
 
@@ -130,15 +152,18 @@ activation, and for programs of other lengths, any spend is valid at consensus.
 1. Remove an annex, if present.
 2. The witness must have at least one element. Take the top one as the opening.
    It must be at least 34 bytes. Read `scheme_id`, `spend_type`, `script_root`
-   and `pubkey` from it.
-3. Recompute the commitment from `scheme_id`, `script_root` and `pubkey`. It
-   must equal the program.
+   and `key_data` from it.
+3. Determine `key_hash`. If `spend_type` is `0x01`, `key_data` must be exactly
+   32 bytes and is `key_hash`. Otherwise `key_hash` is
+   `TaggedHash("TrueNorth/QRH/v3/Key", key_data)`. Recompute the commitment
+   from `scheme_id`, `script_root` and `key_hash`. It must equal the program.
 4. **Hook:** if `scheme_id` is not an active scheme, succeed.
-5. `spend_type` must be `0x00` or `0x01`, and `pubkey` must have the scheme's
-   key size, on either spend type. For `scheme_id=0x01` that is 32 bytes.
+5. `spend_type` must be `0x00` or `0x01`.
 6. **Key path** (`spend_type = 0x00`):
-   1. Exactly one element must remain, the signature.
-   2. The scheme verifies it. For `scheme_id=0x01` the signature must be a
+   1. `key_data` is the public key and must have the scheme's key size. For
+      `scheme_id=0x01` that is 32 bytes.
+   2. Exactly one element must remain, the signature.
+   3. The scheme verifies it. For `scheme_id=0x01` the signature must be a
       valid BIP-340 Schnorr signature over the BIP-341 key-path signature hash
       ([Sighash](#sighash)). Signature size and hash type rules are BIP-341's.
 7. **Script path** (`spend_type = 0x01`):
@@ -172,7 +197,7 @@ without a signature. Knowing an output's opening must never be enough to
 spend it.
 
 For an active scheme the script path does not depend on the scheme: the script
-runs as tapscript and the committed key is not used. Post-quantum signatures
+runs as tapscript, and the committed key is neither used nor revealed. Post-quantum signatures
 inside scripts need a new leaf version or an `OP_SUCCESSx` opcode, not
 `scheme_id`. Tapscript's unknown public key types cannot carry them: tapscript
 keeps the 520-byte limit on every stack element, and every NIST post-quantum
@@ -187,11 +212,11 @@ New errors, in the style of v2's:
 
 | Script error                | Meaning                                                     |
 |-----------------------------|-------------------------------------------------------------|
-| `QRH3_OPENING_SIZE`         | Opening shorter than 34 bytes                               |
+| `QRH3_OPENING_SIZE`         | Opening shorter than 34 bytes, or a script-path opening that is not 66 bytes |
 | `QRH3_SPEND_TYPE`           | `spend_type` other than `0x00` or `0x01` for an active scheme |
 | `WITNESS_PROGRAM_MISMATCH`  | Commitment does not match the program                       |
 | `QRH3_KEYPATH_WITNESS_SIZE` | Key path: anything but exactly one element under the opening |
-| `QRH_PUBKEY_SIZE`           | Public key has the wrong size for its scheme                |
+| `QRH_PUBKEY_SIZE`           | Key path: public key has the wrong size for its scheme      |
 | `QRH3_SCRIPTPATH_WITNESS_SIZE` | Script path: fewer than two elements under the opening   |
 | `TAPROOT_WRONG_CONTROL_SIZE`| Control block size is not `1 + 32·m`, `m ≤ 128`             |
 | `QRH3_SCRIPT_ROOT_MISMATCH` | Merkle path does not lead to `script_root`                  |
@@ -247,13 +272,17 @@ v3 keeps a key path (decided 2026-11-28), for these reasons:
   one. Without a key path, every spend reveals a script and a Merkle proof.
 - **MuSig2 needs it.** n-of-n multisig works on v2 today through key
   aggregation; dropping the key path would make v3 worse than v2 for it.
-- **No cost to quantum resistance at rest.** The commitment hides the key
-  until the output is spent, whichever path it is spent by.
+- **No cost to quantum resistance.** The commitment hides the key until the
+  output is spent by key path, and a script-path spend never reveals it
+  ([Commitment](#commitment)). BIP-360 reaches the same end by having no key
+  path at all; v3 keeps the key path and keeps the key out of script-path
+  spends.
 - **Script-only outputs remain possible.** Commit to a key nobody can sign
   for. For `scheme_id=0x01`, use BIP-341's provably unspendable point
   `H` (x-only `0x50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0`),
   or a key derived from it as BIP-341 suggests if the output should not reveal
-  that it is script-only.
+  that it is script-only: a script-path spend shows the hash of the key, and
+  the hash of `H` is as recognizable as `H`.
 
 ### No-tree outputs
 
@@ -295,7 +324,7 @@ Policy refuses, until a soft fork gives them a meaning:
 - before activation, any v3 spend.
 
 For `scheme_id=0x01`, policy also requires an opening of exactly 66 bytes
-(1 + 1 + 32 + 32), and applies BIP-342's script-path policy limits (stack item
+(1 + 1 + 32 + 32) on either path, and applies BIP-342's script-path policy limits (stack item
 size and the rest) as for Taproot.
 
 The mempool checks every v3 spend against the v3 rules on every chain, active
@@ -398,7 +427,10 @@ Tests:
 - For an active scheme, a witness made of a revealed opening alone fails with
   every `spend_type` value, and so does any unknown `spend_type` whatever lies
   beneath the opening: knowing an output's opening is never enough to spend it.
-- For `scheme_id=0x01`, a key other than 32 bytes fails on both spend types.
+- For `scheme_id=0x01`, a key other than 32 bytes fails on the key path. The
+  script path never sees the key.
+- An opening made for one path does not open the commitment on the other, and
+  no element of a script-path witness contains the committed key.
 - Signing and verifying v3 inputs, alone and mixed with v0 inputs in one
   transaction. `PrecomputedTransactionData` (`src/script/interpreter.cpp`)
   prepares the BIP-341 hashes only for `OP_1` and `OP_2` programs today; a v3
@@ -412,8 +444,8 @@ Tests:
 ## Rationale
 
 **One opening element at the top.** The hook has to find `scheme_id`,
-`script_root` and the key in the same place for every scheme that will ever
-exist, including kilobyte-sized post-quantum keys. Putting them in one
+`script_root` and the key, or its hash, in the same place for every scheme
+that will ever exist, including kilobyte-sized post-quantum keys. Putting them in one
 fixed-layout element read before anything else means a future scheme changes
 only what lies beneath the opening.
 

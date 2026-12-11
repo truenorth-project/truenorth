@@ -61,12 +61,18 @@ def tapbranch_hash(a, b):
     return TaggedHash("TapBranch", min(a, b) + max(a, b))
 
 
+def key_hash(pubkey):
+    return TaggedHash("TrueNorth/QRH/v3/Key", pubkey)
+
+
 def commitment(scheme_id, script_root, pubkey):
-    return TaggedHash("TrueNorth/QRH/v3", bytes([scheme_id]) + script_root + pubkey)
+    return TaggedHash("TrueNorth/QRH/v3", bytes([scheme_id]) + script_root + key_hash(pubkey))
 
 
 def opening(scheme_id, spend_type, script_root, pubkey):
-    return bytes([scheme_id, spend_type]) + script_root + pubkey
+    # A script path carries the hash of the key, anything else the key.
+    key_data = key_hash(pubkey) if spend_type == SPEND_SCRIPT_PATH else pubkey
+    return bytes([scheme_id, spend_type]) + script_root + key_data
 
 
 class V3Output:

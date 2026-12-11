@@ -165,8 +165,13 @@ struct QRH3SpendData {
      *  differs (see QRH3ControlBlock). */
     std::optional<TaprootBuilder> tree;
 
+    /** The on-chain program: the commitment to scheme_id, script_root and
+     *  the hash of pubkey. */
+    uint256 Commitment() const;
+
     /** The opening for a spend of the given type: scheme_id || spend_type ||
-     *  script_root || pubkey. */
+     *  script_root || key_data, where key_data is pubkey on the key path and
+     *  its hash on the script path. */
     std::vector<unsigned char> Opening(uint8_t spend_type) const;
 };
 

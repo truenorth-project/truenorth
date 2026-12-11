@@ -135,6 +135,11 @@ has nothing to build on. This is the state until A ships, not a separate path.
 - [x] Key path and script path. Decided 2026-11-28: v3 keeps a key path. An
       output with no tree commits to a root derived from its key's BIP-32
       chain code, so a key-path spend does not reveal whether a tree exists.
+- [x] The commitment is over a hash of the key, and a script-path opening
+      carries that hash. Decided 2026-12-11: a script-path spend must not
+      publish the key, or a spend through a post-quantum leaf would expose
+      the elliptic-curve key, and a scheme with large keys would pay for the
+      whole key on every script-path spend.
 - [ ] Script path reuses BIP-341 (control block, Merkle proof) and BIP-342
       (tapscript), including `OP_SUCCESSx` and unknown public key types.
 - [ ] An unknown `scheme_id` or leaf version succeeds **only after** the

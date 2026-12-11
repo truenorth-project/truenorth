@@ -101,7 +101,7 @@ struct WitnessV2QRH : public BaseHash<uint256>
 };
 
 /** P2QRH v3 (witness v3) destination: the 32-byte on-chain commitment to
- *  (scheme_id, script_root, pubkey). See doc/p2qrh-v3.md. */
+ *  (scheme_id, script_root, key hash). See doc/p2qrh-v3.md. */
 struct WitnessV3QRH : public BaseHash<uint256> {
     WitnessV3QRH() : BaseHash() {}
     explicit WitnessV3QRH(const uint256& commitment) : BaseHash(commitment) {}

@@ -7,6 +7,8 @@
 #include <script/interpreter.h>
 #include <script/signingprovider.h>
 
+#include <truenorth/qrh.h>
+
 #include <logging.h>
 
 const SigningProvider& DUMMY_SIGNING_PROVIDER = SigningProvider();
@@ -505,11 +507,22 @@ TaprootSpendData TaprootBuilder::GetSpendData() const
     return spd;
 }
 
+uint256 QRH3SpendData::Commitment() const
+{
+    return truenorth::ComputeQRH3Commitment(scheme_id, script_root, truenorth::ComputeQRH3KeyHash(pubkey));
+}
+
 std::vector<unsigned char> QRH3SpendData::Opening(uint8_t spend_type) const
 {
     std::vector<unsigned char> opening{scheme_id, spend_type};
     opening.insert(opening.end(), script_root.begin(), script_root.end());
-    opening.insert(opening.end(), pubkey.begin(), pubkey.end());
+    if (spend_type == truenorth::QRH3_SPEND_SCRIPT_PATH) {
+        // The script path does not publish the key.
+        const uint256 key_hash{truenorth::ComputeQRH3KeyHash(pubkey)};
+        opening.insert(opening.end(), key_hash.begin(), key_hash.end());
+    } else {
+        opening.insert(opening.end(), pubkey.begin(), pubkey.end());
+    }
     return opening;
 }
 

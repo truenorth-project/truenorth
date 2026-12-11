@@ -2023,7 +2023,7 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
         return set_success(serror);
     } else if (witversion == 3 && program.size() == WITNESS_V3_QRH_SIZE && !is_p2sh) {
         // P2QRH v3: 32-byte non-P2SH witness v3 program, a tagged-hash
-        // commitment to (scheme_id, script_root, pubkey), spendable by key
+        // commitment to (scheme_id, script_root, key hash), spendable by key
         // path or script path. The numbered steps are those of
         // doc/p2qrh-v3.md "Consensus validation".
         //
@@ -2045,7 +2045,7 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
         execdata.m_annex_init = true;
 
         // 2. The top element is the opening:
-        //    scheme_id (1) || spend_type (1) || script_root (32) || pubkey (rest).
+        //    scheme_id (1) || spend_type (1) || script_root (32) || key_data (rest).
         const valtype& opening = SpanPopBack(stack);
         if (opening.size() < truenorth::QRH3_OPENING_MIN_SIZE) {
             return set_error(serror, SCRIPT_ERR_QRH3_OPENING_SIZE);
@@ -2053,12 +2053,24 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
         const uint8_t scheme_id = opening[0];
         const uint8_t spend_type = opening[1];
         const uint256 script_root{std::span{opening}.subspan(2, uint256::size())};
-        const std::span<const unsigned char> pubkey{std::span{opening}.subspan(2 + uint256::size())};
+        const std::span<const unsigned char> key_data{std::span{opening}.subspan(2 + uint256::size())};
 
-        // 3. The opening must recompute the committed program. This runs
-        //    before every hook: nothing succeeds without opening the
-        //    output's own commitment.
-        const uint256 commitment = truenorth::ComputeQRH3Commitment(scheme_id, script_root, pubkey);
+        // 3. The program commits to a hash of the public key. A script-path
+        //    opening carries that hash itself, exactly 32 bytes, so that a
+        //    script-path spend does not publish the key. Any other opening
+        //    carries the key, which is hashed here. The opening must then
+        //    recompute the committed program. This runs before every hook:
+        //    nothing succeeds without opening the output's own commitment.
+        uint256 key_hash;
+        if (spend_type == truenorth::QRH3_SPEND_SCRIPT_PATH) {
+            if (key_data.size() != truenorth::QRH3_KEY_HASH_SIZE) {
+                return set_error(serror, SCRIPT_ERR_QRH3_OPENING_SIZE);
+            }
+            key_hash = uint256{key_data};
+        } else {
+            key_hash = truenorth::ComputeQRH3KeyHash(key_data);
+        }
+        const uint256 commitment = truenorth::ComputeQRH3Commitment(scheme_id, script_root, key_hash);
         if (memcmp(commitment.begin(), program.data(), WITNESS_V3_QRH_SIZE) != 0) {
             return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
         }
@@ -2075,25 +2087,27 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
 
         // 5. spend_type is not committed, so anyone who has seen the opening
         //    can choose it: an unknown value fails rather than acting as a
-        //    hook. The key must have the scheme's size on either spend type.
+        //    hook.
         if (spend_type != truenorth::QRH3_SPEND_KEY_PATH && spend_type != truenorth::QRH3_SPEND_SCRIPT_PATH) {
             return set_error(serror, SCRIPT_ERR_QRH3_SPEND_TYPE);
         }
-        if (pubkey.size() != truenorth::QRH3SchemePubkeySize(scheme_id)) {
-            return set_error(serror, SCRIPT_ERR_QRH_PUBKEY_SIZE);
-        }
 
         if (spend_type == truenorth::QRH3_SPEND_KEY_PATH) {
-            // 6. Key path: exactly one element remains, a BIP-340 signature
-            //    over the BIP-341 key-path signature hash (ext_flag 0).
+            // 6. Key path: key_data is the public key, of the scheme's size.
+            //    Exactly one element remains, a BIP-340 signature over the
+            //    BIP-341 key-path signature hash (ext_flag 0).
+            if (key_data.size() != truenorth::QRH3SchemePubkeySize(scheme_id)) {
+                return set_error(serror, SCRIPT_ERR_QRH_PUBKEY_SIZE);
+            }
             if (stack.size() != 1) return set_error(serror, SCRIPT_ERR_QRH3_KEYPATH_WITNESS_SIZE);
-            if (!checker.CheckSchnorrSignature(stack.front(), pubkey, SigVersion::TAPROOT, execdata, serror)) {
+            if (!checker.CheckSchnorrSignature(stack.front(), key_data, SigVersion::TAPROOT, execdata, serror)) {
                 return false; // serror is set
             }
             return set_success(serror);
         }
 
-        // 7. Script path.
+        // 7. Script path. The committed key plays no part: the opening
+        //    carried only its hash.
         // 7.1 A control block and a script remain on top of the script inputs.
         if (stack.size() < 2) return set_error(serror, SCRIPT_ERR_QRH3_SCRIPTPATH_WITNESS_SIZE);
         const valtype& control = SpanPopBack(stack);

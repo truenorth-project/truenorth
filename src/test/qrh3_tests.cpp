@@ -28,6 +28,7 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <span>
@@ -47,20 +48,40 @@ constexpr unsigned int FLAGS{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT
 Bytes ToBytes(const XOnlyPubKey& key) { return {key.begin(), key.end()}; }
 Bytes ToBytes(const uint256& hash) { return {hash.begin(), hash.end()}; }
 
-//! scheme_id || spend_type || script_root || pubkey
+//! BIP-340's tagged hash, from plain SHA-256.
+uint256 SpecTaggedHash(const std::string& tag, std::span<const unsigned char> message)
+{
+    uint256 tag_hash;
+    CSHA256().Write(reinterpret_cast<const unsigned char*>(tag.data()), tag.size()).Finalize(tag_hash.begin());
+    uint256 result;
+    CSHA256().Write(tag_hash.begin(), 32).Write(tag_hash.begin(), 32).Write(message.data(), message.size()).Finalize(result.begin());
+    return result;
+}
+
+//! key_hash = TaggedHash("TrueNorth/QRH/v3/Key", pubkey), from the specification.
+uint256 KeyHash(std::span<const unsigned char> pubkey) { return SpecTaggedHash("TrueNorth/QRH/v3/Key", pubkey); }
+
+//! scheme_id || spend_type || script_root || key_data, where key_data is the
+//! key hash for a script path and the public key for anything else.
 Bytes Opening(uint8_t scheme_id, uint8_t spend_type, const uint256& script_root, std::span<const unsigned char> pubkey)
 {
     Bytes opening{scheme_id, spend_type};
     opening.insert(opening.end(), script_root.begin(), script_root.end());
-    opening.insert(opening.end(), pubkey.begin(), pubkey.end());
+    if (spend_type == truenorth::QRH3_SPEND_SCRIPT_PATH) {
+        const uint256 key_hash{KeyHash(pubkey)};
+        opening.insert(opening.end(), key_hash.begin(), key_hash.end());
+    } else {
+        opening.insert(opening.end(), pubkey.begin(), pubkey.end());
+    }
     return opening;
 }
 
 CScript V3Script(const uint256& commitment) { return CScript() << OP_3 << ToByteVector(commitment); }
 
+//! The output committing to a scheme, a script root and a public key.
 CScript V3Script(uint8_t scheme_id, const uint256& script_root, std::span<const unsigned char> pubkey)
 {
-    return V3Script(truenorth::ComputeQRH3Commitment(scheme_id, script_root, pubkey));
+    return V3Script(truenorth::ComputeQRH3Commitment(scheme_id, script_root, truenorth::ComputeQRH3KeyHash(pubkey)));
 }
 
 //! A transaction spending a single output with the given scriptPubKey.
@@ -178,26 +199,31 @@ BOOST_FIXTURE_TEST_SUITE(qrh3_tests, BasicTestingSetup)
 
 BOOST_AUTO_TEST_CASE(qrh3_commitment_is_the_specified_tagged_hash)
 {
-    // Recompute TaggedHash("TrueNorth/QRH/v3", scheme_id || script_root || pubkey)
-    // from BIP-340's definition with plain SHA-256.
-    const std::string tag{truenorth::QRH3_COMMITMENT_TAG};
-    uint256 tag_hash;
-    CSHA256().Write(reinterpret_cast<const unsigned char*>(tag.data()), tag.size()).Finalize(tag_hash.begin());
+    // Recompute, from BIP-340's definition with plain SHA-256:
+    //   key_hash   = TaggedHash("TrueNorth/QRH/v3/Key", pubkey)
+    //   commitment = TaggedHash("TrueNorth/QRH/v3", scheme_id || script_root || key_hash)
     const uint256 root{uint256::ONE};
+    for (const size_t key_size : {32, 33, 1312}) {
+        const Bytes pubkey(key_size, 0x42);
+        const uint256 key_hash{SpecTaggedHash("TrueNorth/QRH/v3/Key", pubkey)};
+        BOOST_CHECK_EQUAL(truenorth::ComputeQRH3KeyHash(pubkey), key_hash);
+        Bytes committed{truenorth::QRH_SCHEME_SCHNORR};
+        committed.insert(committed.end(), root.begin(), root.end());
+        committed.insert(committed.end(), key_hash.begin(), key_hash.end());
+        BOOST_CHECK_EQUAL(committed.size(), 65U);
+        BOOST_CHECK_EQUAL(truenorth::ComputeQRH3Commitment(truenorth::QRH_SCHEME_SCHNORR, root, key_hash), SpecTaggedHash("TrueNorth/QRH/v3", committed));
+    }
+    // The commitment is over the hash of the key, not the key.
     const Bytes pubkey(32, 0x42);
-    const Bytes message{Opening(truenorth::QRH_SCHEME_SCHNORR, /*spend_type, removed below=*/0, root, pubkey)};
-    Bytes committed{message[0]};
-    committed.insert(committed.end(), message.begin() + 2, message.end());
-    uint256 expected;
-    CSHA256().Write(tag_hash.begin(), 32).Write(tag_hash.begin(), 32).Write(committed.data(), committed.size()).Finalize(expected.begin());
-    BOOST_CHECK_EQUAL(truenorth::ComputeQRH3Commitment(truenorth::QRH_SCHEME_SCHNORR, root, pubkey), expected);
+    BOOST_CHECK(truenorth::ComputeQRH3Commitment(truenorth::QRH_SCHEME_SCHNORR, root, uint256{pubkey}) !=
+                truenorth::ComputeQRH3Commitment(truenorth::QRH_SCHEME_SCHNORR, root, truenorth::ComputeQRH3KeyHash(pubkey)));
 }
 
 BOOST_AUTO_TEST_CASE(qrh3_commitment_differs_from_v2)
 {
     const Bytes pubkey(32, 0x42);
     const uint256 v2{truenorth::ComputeQRHCommitment(truenorth::QRH_SCHEME_SCHNORR, pubkey, truenorth::QRH_EMPTY_SCRIPT_ROOT)};
-    const uint256 v3{truenorth::ComputeQRH3Commitment(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH_EMPTY_SCRIPT_ROOT, pubkey)};
+    const uint256 v3{truenorth::ComputeQRH3Commitment(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH_EMPTY_SCRIPT_ROOT, truenorth::ComputeQRH3KeyHash(pubkey))};
     BOOST_CHECK(v2 != v3);
 }
 
@@ -381,21 +407,84 @@ BOOST_AUTO_TEST_CASE(qrh3_unknown_spend_type_fails_whatever_lies_beneath)
     }
 }
 
-BOOST_AUTO_TEST_CASE(qrh3_schnorr_key_must_be_32_bytes)
+BOOST_AUTO_TEST_CASE(qrh3_schnorr_key_must_be_32_bytes_on_the_key_path)
 {
-    // A commitment made over a 33-byte key opens correctly but fails the key
-    // size check on both spend types.
+    // A commitment made over a 33-byte key opens correctly, and the key path
+    // then fails the key size check.
     CKey key;
     key.MakeNewKey(true);
     const CPubKey full{key.GetPubKey()};
     const Bytes pubkey(full.begin(), full.end());
     BOOST_REQUIRE_EQUAL(pubkey.size(), 33U);
-    const uint256 root{uint256::ONE};
+    const CScript leaf{CScript() << OP_TRUE};
+    const uint256 root{ComputeTapleafHash(truenorth::QRH3_LEAF_TAPSCRIPT, leaf)};
     const Spend spend{V3Script(truenorth::QRH_SCHEME_SCHNORR, root, pubkey)};
-    for (uint8_t spend_type : {truenorth::QRH3_SPEND_KEY_PATH, truenorth::QRH3_SPEND_SCRIPT_PATH}) {
-        const auto [ok, err] = spend.Verify({Bytes(64, 0x01), Opening(truenorth::QRH_SCHEME_SCHNORR, spend_type, root, pubkey)});
-        BOOST_CHECK(!ok);
-        BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH_PUBKEY_SIZE);
+    auto [ok, err] = spend.Verify({Bytes(64, 0x01), Opening(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH3_SPEND_KEY_PATH, root, pubkey)});
+    BOOST_CHECK(!ok);
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_QRH_PUBKEY_SIZE);
+    // The script path sees only the hash of the key, whatever the key is.
+    std::tie(ok, err) = spend.Verify({Bytes(leaf.begin(), leaf.end()), Bytes{truenorth::QRH3_LEAF_TAPSCRIPT},
+                                      Opening(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH3_SPEND_SCRIPT_PATH, root, pubkey)});
+    BOOST_CHECK_MESSAGE(ok, ScriptErrorString(err));
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_script_path_does_not_publish_the_key)
+{
+    // The opening of a script-path spend carries the hash of the committed
+    // key. Nothing in the witness contains the key, so a spend through a
+    // leaf leaves the key path closed to anyone who only saw that spend.
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const Stack script_path{out.ScriptPathStack(spend)};
+    BOOST_REQUIRE(spend.Verify(script_path).first);
+    const Bytes& opening{script_path.back()};
+    BOOST_CHECK_EQUAL(opening.size(), truenorth::QRH3_SCRIPT_PATH_OPENING_SIZE);
+    BOOST_CHECK(Bytes(opening.begin() + 34, opening.end()) == ToBytes(KeyHash(out.out_pubkey)));
+    for (const Bytes& element : script_path) {
+        BOOST_CHECK(std::search(element.begin(), element.end(), out.out_pubkey.begin(), out.out_pubkey.end()) == element.end());
+    }
+    // A key-path spend does publish it.
+    const Bytes key_opening{out.KeyOpening()};
+    BOOST_CHECK(Bytes(key_opening.begin() + 34, key_opening.end()) == out.out_pubkey);
+
+    // A script-path opening is exactly 66 bytes.
+    for (const size_t key_data_size : {0, 31, 33, 64}) {
+        Stack stack{script_path};
+        stack.back().resize(truenorth::QRH3_OPENING_MIN_SIZE + key_data_size);
+        BOOST_CHECK_EQUAL(spend.Verify(stack).second, SCRIPT_ERR_QRH3_OPENING_SIZE);
+    }
+    // A wrong key hash does not open the commitment.
+    for (const size_t pos : {34, 65}) {
+        Stack stack{script_path};
+        stack.back()[pos] ^= 0x01;
+        BOOST_CHECK_EQUAL(spend.Verify(stack).second, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_openings_do_not_cross_paths)
+{
+    // spend_type decides how the opening is read, so an opening made for one
+    // path does not open the commitment on the other.
+    const TreeOutput out;
+    const Spend spend{out.ScriptPubKey()};
+    const Bytes key_sig{spend.Sign(out.out_key, SigVersion::TAPROOT)};
+    const Stack script_path{out.ScriptPathStack(spend)};
+
+    // The key-path opening, relabelled as a script path: the key is read as
+    // a key hash.
+    Bytes relabelled{out.KeyOpening()};
+    relabelled[1] = truenorth::QRH3_SPEND_SCRIPT_PATH;
+    Stack stack{script_path};
+    stack.back() = relabelled;
+    BOOST_CHECK_EQUAL(spend.Verify(stack).second, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
+
+    // The script-path opening, relabelled as a key path or as anything else:
+    // the key hash is read as a key, and hashed again.
+    for (int spend_type = 0; spend_type <= 0xff; ++spend_type) {
+        if (spend_type == truenorth::QRH3_SPEND_SCRIPT_PATH) continue;
+        relabelled = out.ScriptOpening();
+        relabelled[1] = uint8_t(spend_type);
+        BOOST_CHECK_EQUAL(spend.Verify({key_sig, relabelled}).second, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
     }
 }
 
@@ -417,6 +506,15 @@ BOOST_AUTO_TEST_CASE(qrh3_inactive_scheme_is_a_hook)
         std::tie(ok, err) = spend.Verify({opening}, FLAGS | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM);
         BOOST_CHECK(!ok);
         BOOST_CHECK_EQUAL(err, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM);
+        // Written as a script path, the opening carries the hash of the key
+        // and is 66 bytes whatever the scheme's key size.
+        const Bytes script_opening{Opening(scheme_id, truenorth::QRH3_SPEND_SCRIPT_PATH, root, pq_key)};
+        BOOST_CHECK_EQUAL(script_opening.size(), truenorth::QRH3_SCRIPT_PATH_OPENING_SIZE);
+        BOOST_CHECK(spend.Verify({script_opening}).first);
+        // The key itself in a script-path opening does not open it.
+        Bytes with_key{opening};
+        with_key[1] = truenorth::QRH3_SPEND_SCRIPT_PATH;
+        BOOST_CHECK_EQUAL(spend.Verify({with_key}).second, SCRIPT_ERR_QRH3_OPENING_SIZE);
     }
 }
 
@@ -844,6 +942,11 @@ BOOST_AUTO_TEST_CASE(qrh3_policy_after_activation)
         stack.insert(stack.begin(), Bytes(size, 0x01));
         BOOST_CHECK_EQUAL(standard(stack), size <= MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE);
     }
+
+    // A script-path opening of the wrong size.
+    Stack long_script_opening{out.ScriptPathStack(spend)};
+    long_script_opening.back().push_back(0x00);
+    BOOST_CHECK(!standard(long_script_opening));
 
     // Malformed spends, already invalid by consensus, are refused too. (An
     // empty witness is left to consensus, as for every witness program.)

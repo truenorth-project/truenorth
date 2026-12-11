@@ -32,16 +32,23 @@ uint256 ComputeQRHCommitment(uint8_t scheme_id,
     return result;
 }
 
+uint256 ComputeQRH3KeyHash(std::span<const unsigned char> pubkey)
+{
+    static const HashWriter HASHER_QRH3_KEY{TaggedHash(std::string{QRH3_KEY_TAG})};
+    HashWriter hasher{HASHER_QRH3_KEY};
+    hasher.write(std::as_bytes(pubkey));
+    return hasher.GetSHA256();
+}
+
 uint256 ComputeQRH3Commitment(uint8_t scheme_id,
                               const uint256& script_root,
-                              std::span<const unsigned char> pubkey)
+                              const uint256& key_hash)
 {
-    // script_root precedes pubkey so the encoding stays unambiguous for keys
-    // of any length; SHA-256 commits to the message length.
+    // Every field has a fixed size: the key, whose size depends on the
+    // scheme, enters through its hash.
     static const HashWriter HASHER_QRH3{TaggedHash(std::string{QRH3_COMMITMENT_TAG})};
     HashWriter hasher{HASHER_QRH3};
-    hasher << scheme_id << script_root;
-    hasher.write(std::as_bytes(pubkey));
+    hasher << scheme_id << script_root << key_hash;
     return hasher.GetSHA256();
 }
 
