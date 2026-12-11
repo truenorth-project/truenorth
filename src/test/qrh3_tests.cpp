@@ -650,7 +650,7 @@ BOOST_AUTO_TEST_CASE(qrh3_output_type)
     BOOST_CHECK(IsStandard(spk, type));
     CTxDestination dest;
     BOOST_REQUIRE(ExtractDestination(spk, dest));
-    BOOST_CHECK(std::get<WitnessUnknown>(dest) == (WitnessUnknown{3, solutions[0]}));
+    BOOST_CHECK(std::get<WitnessV3QRH>(dest) == WitnessV3QRH{uint256{solutions[0]}});
     BOOST_CHECK(GetScriptForDestination(dest) == spk);
 
     for (const size_t len : {2, 20, 31, 33, 40}) {

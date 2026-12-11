@@ -393,6 +393,55 @@ static bool SignTaproot(const SigningProvider& provider, const BaseSignatureCrea
     return false;
 }
 
+/** Sign a P2QRH v3 output (doc/p2qrh-v3.md): by key path if the committed
+ *  key can sign, otherwise through the smallest satisfiable leaf of its
+ *  script tree. The witness ends with the opening, which names the path. */
+static bool SignQRH3(const SigningProvider& provider, const BaseSignatureCreator& creator, const uint256& commitment, SignatureData& sigdata, std::vector<valtype>& result)
+{
+    // The wallet learns what the commitment was constructed from when a
+    // descriptor generates the output.
+    QRH3SpendData spenddata;
+    if (!provider.GetQRH3SpendData(commitment, spenddata)) return false;
+    // Only Schnorr is active; see the scheme registry.
+    if (spenddata.scheme_id != truenorth::QRH_SCHEME_SCHNORR) return false;
+
+    // Key path: one BIP-340 signature by the committed key, which is not
+    // tweaked, over the BIP-341 key-path message. As for Taproot, the
+    // signature is kept in the signature data, so that a PSBT carries it
+    // (in BIP-371's key path signature field) from the wallet that signs to
+    // one that finalizes.
+    if (sigdata.taproot_key_path_sig.size() == 0) {
+        std::vector<unsigned char> sig;
+        if (creator.CreateSchnorrSig(provider, sig, spenddata.pubkey, /*leaf_hash=*/nullptr, /*merkle_root=*/nullptr, SigVersion::TAPROOT)) {
+            sigdata.taproot_key_path_sig = sig;
+        }
+    }
+    if (sigdata.taproot_key_path_sig.size()) {
+        result = Vector(sigdata.taproot_key_path_sig, spenddata.Opening(truenorth::QRH3_SPEND_KEY_PATH));
+        return true;
+    }
+
+    // Script path: [inputs] [script] [control] [opening].
+    if (!spenddata.tree) return false;
+    std::vector<valtype> smallest_result_stack;
+    for (const auto& [key, control_blocks] : spenddata.tree->GetSpendData().scripts) {
+        const auto& [script, leaf_ver] = key;
+        std::vector<valtype> result_stack;
+        if (SignTaprootScript(provider, creator, sigdata, leaf_ver, script, result_stack)) {
+            result_stack.emplace_back(std::begin(script), std::end(script));
+            result_stack.push_back(QRH3ControlBlock(*control_blocks.begin())); // the smallest control block
+            result_stack.push_back(spenddata.Opening(truenorth::QRH3_SPEND_SCRIPT_PATH));
+            if (smallest_result_stack.size() == 0 ||
+                GetSerializeSize(result_stack) < GetSerializeSize(smallest_result_stack)) {
+                smallest_result_stack = std::move(result_stack);
+            }
+        }
+    }
+    if (smallest_result_stack.size() == 0) return false;
+    result = std::move(smallest_result_stack);
+    return true;
+}
+
 /**
  * Sign scriptPubKey using signature made with creator.
  * Signatures are returned in scriptSigRet (or returns false if scriptPubKey can't be signed),
@@ -413,7 +462,6 @@ static bool SignStep(const SigningProvider& provider, const BaseSignatureCreator
     case TxoutType::NONSTANDARD:
     case TxoutType::NULL_DATA:
     case TxoutType::WITNESS_UNKNOWN:
-    case TxoutType::WITNESS_V3_QRH: // no v3 signing yet; see doc/p2qrh-v3.md
         return false;
     case TxoutType::PUBKEY:
         if (!CreateSig(creator, sigdata, provider, sig, CPubKey(vSolutions[0]), scriptPubKey, sigversion)) return false;
@@ -503,6 +551,9 @@ static bool SignStep(const SigningProvider& provider, const BaseSignatureCreator
         return true;
     }
 
+    case TxoutType::WITNESS_V3_QRH:
+        return SignQRH3(provider, creator, uint256{vSolutions[0]}, sigdata, ret);
+
     case TxoutType::ANCHOR:
         return true;
     } // no default case, so the compiler can warn about missing cases
@@ -585,7 +636,7 @@ bool ProduceSignature(const SigningProvider& provider, const BaseSignatureCreato
             sigdata.scriptWitness.stack = std::move(result);
         }
         result.clear();
-    } else if (whichType == TxoutType::WITNESS_V2_QRH && !P2SH) {
+    } else if ((whichType == TxoutType::WITNESS_V2_QRH || whichType == TxoutType::WITNESS_V3_QRH) && !P2SH) {
         sigdata.witness = true;
         if (solved) {
             sigdata.scriptWitness.stack = std::move(result);

@@ -375,6 +375,17 @@ PrecomputedTransactionData PrecomputePSBTData(const PartiallySignedTransaction& 
     return txdata;
 }
 
+/** Whether signatures for this output take BIP-341's hash types, where a
+ *  64-byte signature means SIGHASH_DEFAULT: Taproot, and P2QRH v3
+ *  (doc/p2qrh-v3.md), whose signature messages are BIP-341's. */
+static bool UsesBIP341HashTypes(const CScript& script)
+{
+    if (script.IsPayToTaproot()) return true;
+    int version;
+    std::vector<unsigned char> program;
+    return script.IsWitnessProgram(version, program) && version == 3 && program.size() == WITNESS_V3_QRH_SIZE;
+}
+
 PSBTError SignPSBTInput(const SigningProvider& provider, PartiallySignedTransaction& psbt, int index, const PrecomputedTransactionData* txdata, std::optional<int> sighash,  SignatureData* out_sigdata, bool finalize)
 {
     PSBTInput& input = psbt.inputs.at(index);
@@ -418,7 +429,7 @@ PSBTError SignPSBTInput(const SigningProvider& provider, PartiallySignedTransact
     // If only the parameter is provided, use it and add it to the PSBT if it is other than SIGHASH_DEFAULT
     // for all input types, and not SIGHASH_ALL for non-taproot input types.
     // If neither are provided, use SIGHASH_DEFAULT if it is taproot, and SIGHASH_ALL for everything else.
-    if (!sighash) sighash = utxo.scriptPubKey.IsPayToTaproot() ? SIGHASH_DEFAULT : SIGHASH_ALL;
+    if (!sighash) sighash = UsesBIP341HashTypes(utxo.scriptPubKey) ? SIGHASH_DEFAULT : SIGHASH_ALL;
     Assert(sighash.has_value());
     // For user safety, the desired sighash must be provided if the PSBT wants something other than the default set in the previous line.
     if (input.sighash_type && input.sighash_type != sighash) {
@@ -427,8 +438,8 @@ PSBTError SignPSBTInput(const SigningProvider& provider, PartiallySignedTransact
     // Set the PSBT sighash field when sighash is not DEFAULT or ALL
     // DEFAULT is allowed for non-taproot inputs since DEFAULT may be passed for them (e.g. the psbt being signed also has taproot inputs)
     // Note that signing already aliases DEFAULT to ALL for non-taproot inputs.
-    if (utxo.scriptPubKey.IsPayToTaproot() ? sighash != SIGHASH_DEFAULT :
-                                            (sighash != SIGHASH_DEFAULT && sighash != SIGHASH_ALL)) {
+    if (UsesBIP341HashTypes(utxo.scriptPubKey) ? sighash != SIGHASH_DEFAULT :
+                                                 (sighash != SIGHASH_DEFAULT && sighash != SIGHASH_ALL)) {
         input.sighash_type = sighash;
     }
 

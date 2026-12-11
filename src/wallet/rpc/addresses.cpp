@@ -365,6 +365,19 @@ public:
         }
         return obj;
     }
+    UniValue operator()(const WitnessV3QRH& id) const
+    {
+        // As for v2: report the key of an output without a script tree.
+        UniValue obj(UniValue::VOBJ);
+        CPubKey pubkey;
+        if (provider) {
+            const CKeyID key_id{GetKeyForDestination(*provider, CTxDestination{id})};
+            if (!key_id.IsNull() && provider->GetPubKey(key_id, pubkey)) {
+                obj.pushKV("pubkey", HexStr(pubkey));
+            }
+        }
+        return obj;
+    }
     UniValue operator()(const PayToAnchor& id) const { return UniValue(UniValue::VOBJ); }
     UniValue operator()(const WitnessUnknown& id) const { return UniValue(UniValue::VOBJ); }
 };

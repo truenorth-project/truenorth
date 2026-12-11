@@ -273,9 +273,13 @@ a watch-only wallet included, so there is nothing new to back up; an observer
 who sees only the spend cannot. It is a tagged hash of its own, so no script
 can be proven against it.
 
-A key with no chain code, such as a raw public key, uses `0x00…00`, and so
-gains nothing; nor does a key whose chain code is public, such as an
-underived MuSig2 aggregate (BIP-328). Consensus treats all of these alike,
+A key that no derivation step produced has no such chain code and uses
+`0x00…00`, and so gains nothing: a raw public key, and a MuSig2 aggregate
+that is not derived from. (BIP-328 gives an aggregate a chain code for
+deriving from it, but that constant is public, so hashing it would hide
+nothing.) An extended key used as it is uses its own chain code. Keys derived
+from a MuSig2 aggregate have chain codes like any other derived key.
+Consensus treats all of these alike,
 since `script_root` is 32 bytes either way: this is a wallet rule. Co-signers
 of a shared output check the root by recomputing it, as they check the rest
 of the commitment, so no participant can hide a script tree.
@@ -347,15 +351,30 @@ on any chain where a height is set.
 
 ## Wallet and descriptor support
 
-- A descriptor `qrh3(KEY)` for key-path outputs and `qrh3(KEY, TREE)` with
+- A descriptor `qrh3(KEY)` for key-path outputs and `qrh3(KEY,TREE)` with
   script trees, `TREE` written as in `tr()`. `qrh3(KEY)` uses the no-tree root
   from [No-tree outputs](#no-tree-outputs). `KEY` may be a MuSig2 aggregate
   where descriptors support it.
-- Default address type: v2 until activation, then a separate decision
-  (see the decision record's open questions).
-- PSBT: the BIP-371 Taproot fields, with v3 equivalents where v3 differs (the
-  opening instead of the internal key and Merkle root). To be specified with
-  the implementation.
+- A descriptor `rawqrh3(KEY,ROOT)` for an output whose `script_root` is known
+  only as a value: `ROOT` is its 32 bytes in hex, in the byte order of the
+  opening. It can be spent by key path only. A no-tree root cannot be
+  recomputed from a key without its chain code, so this is the form in which
+  the wallet describes a single such output, for example in `getaddressinfo`.
+- Signing: by key path when the committed key can sign, otherwise through the
+  smallest leaf that can be satisfied. Signatures use `SIGHASH_DEFAULT` unless
+  another hash type is asked for.
+- Default address type: v2. A `qrh3()` descriptor has the same address type
+  as `qrh()` (`bech32m-qrh`), so importing a pair as active makes a wallet's
+  P2QRH addresses v3 addresses; new wallets create `qrh()`. Changing the
+  default is a separate decision (see the decision record's open questions).
+- A wallet refuses to import a descriptor for v3 outputs on mainnet until v3
+  is active for the next block
+  (see [No mainnet use before activation](#no-mainnet-use-before-activation)).
+- PSBT: a signer that holds the descriptor signs a v3 input, and a script-path
+  spend records its signatures in the BIP-371 script signature field. Fields
+  for passing the opening and the script tree to a signer without the
+  descriptor, where v3 differs from BIP-371 (the opening instead of the
+  internal key and Merkle root), are still to be specified.
 
 ## Test vectors and tests
 

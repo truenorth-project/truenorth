@@ -2247,7 +2247,7 @@ OutputType CWallet::TransactionChangeType(const std::optional<OutputType>& chang
     bool any_pkh{false};
 
     for (const auto& recipient : vecSend) {
-        if (std::get_if<WitnessV2QRH>(&recipient.dest)) {
+        if (std::get_if<WitnessV2QRH>(&recipient.dest) || std::get_if<WitnessV3QRH>(&recipient.dest)) {
             any_qrh = true;
         } else if (std::get_if<WitnessV1Taproot>(&recipient.dest)) {
             any_tr = true;

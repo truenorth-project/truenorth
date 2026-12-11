@@ -95,7 +95,8 @@ std::optional<OutputType> OutputTypeFromDestination(const CTxDestination& dest) 
         std::holds_alternative<WitnessUnknown>(dest)) {
         return OutputType::BECH32M;
     }
-    if (std::holds_alternative<WitnessV2QRH>(dest)) {
+    if (std::holds_alternative<WitnessV2QRH>(dest) ||
+        std::holds_alternative<WitnessV3QRH>(dest)) {
         return OutputType::BECH32M_QRH;
     }
     return std::nullopt;

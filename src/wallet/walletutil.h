@@ -8,6 +8,7 @@
 #include <script/descriptor.h>
 #include <util/fs.h>
 
+#include <optional>
 #include <vector>
 
 namespace wallet {
@@ -99,6 +100,15 @@ public:
 };
 
 WalletDescriptor GenerateWalletDescriptor(const CExtPubKey& master_key, const OutputType& output_type, bool internal);
+
+/** Whether a wallet may create P2QRH v3 outputs of its own. Until v3 is
+ *  active, consensus does not protect them, so on mainnet a wallet waits for
+ *  activation; on a test chain it never has to. See doc/p2qrh-v3.md, "No
+ *  mainnet use before activation".
+ *  @param[in] is_test_chain      Whether the chain is a test chain.
+ *  @param[in] activation_height  The chain's QRH3Height.
+ *  @param[in] tip_height         Height of the chain tip, if there is one. */
+bool CanCreateQRH3Outputs(bool is_test_chain, int activation_height, std::optional<int> tip_height);
 } // namespace wallet
 
 #endif // BITCOIN_WALLET_WALLETUTIL_H

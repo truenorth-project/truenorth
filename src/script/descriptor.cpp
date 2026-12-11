@@ -459,6 +459,9 @@ public:
 
         out.origins.emplace(final_extkey.pubkey.GetID(), std::make_pair(final_extkey.pubkey, info));
         out.pubkeys.emplace(final_extkey.pubkey.GetID(), final_extkey.pubkey);
+        // The chain code this key's last derivation step produced, which a
+        // P2QRH v3 output without a script tree commits to (doc/p2qrh-v3.md).
+        out.chaincodes.insert_or_assign(final_extkey.pubkey.GetID(), final_extkey.chaincode);
 
         if (write_cache) {
             // Only cache parent if there is any unhardened derivation
@@ -1621,6 +1624,142 @@ public:
     }
 };
 
+/** A parsed qrh3(KEY) or qrh3(KEY,TREE) descriptor for the P2QRH v3 output
+ *  type (witness v3), scheme_id = QRH_SCHEME_SCHNORR. TREE is written as in
+ *  tr(). Without a tree, the output commits to the no-tree root derived from
+ *  the chain code of KEY's last BIP-32 derivation step, or to a zero root
+ *  when KEY has none. See doc/p2qrh-v3.md. */
+class QRH3Descriptor final : public DescriptorImpl
+{
+    std::vector<int> m_depths;
+
+protected:
+    std::vector<CScript> MakeScripts(const std::vector<CPubKey>& keys, std::span<const CScript> scripts, FlatSigningProvider& out) const override
+    {
+        assert(m_depths.size() == scripts.size());
+        assert(keys.size() == 1);
+        const XOnlyPubKey xpk(keys[0]);
+        if (!xpk.IsFullyValid()) return {};
+        QRH3SpendData spenddata;
+        spenddata.scheme_id = truenorth::QRH_SCHEME_SCHNORR;
+        spenddata.pubkey = xpk;
+        if (scripts.empty()) {
+            // No tree. ExpandHelper has just merged this expansion's keys
+            // into out, and FlatSigningProvider::Merge lets the incoming
+            // chain code win, so this is the chain code of keys[0] as this
+            // descriptor derived it.
+            if (const auto it{out.chaincodes.find(keys[0].GetID())}; it != out.chaincodes.end()) {
+                spenddata.script_root = truenorth::ComputeQRH3NoTreeRoot(it->second, xpk);
+            }
+        } else {
+            TaprootBuilder builder;
+            for (size_t pos = 0; pos < m_depths.size(); ++pos) {
+                builder.Add(m_depths[pos], scripts[pos], TAPROOT_LEAF_TAPSCRIPT);
+            }
+            if (!builder.IsComplete()) return {};
+            builder.Finalize(xpk);
+            spenddata.script_root = builder.GetSpendData().merkle_root;
+            spenddata.tree = std::move(builder);
+        }
+        const uint256 commitment{truenorth::ComputeQRH3Commitment(spenddata.scheme_id, spenddata.script_root, xpk)};
+        out.qrh3_spend_data[commitment] = std::move(spenddata);
+        return Vector(GetScriptForDestination(WitnessV3QRH{commitment}));
+    }
+    bool ToStringSubScriptHelper(const SigningProvider* arg, std::string& ret, const StringType type, const DescriptorCache* cache = nullptr) const override
+    {
+        // As TRDescriptor's.
+        if (m_depths.empty()) return true;
+        std::vector<bool> path;
+        for (size_t pos = 0; pos < m_depths.size(); ++pos) {
+            if (pos) ret += ',';
+            while ((int)path.size() <= m_depths[pos]) {
+                if (path.size()) ret += '{';
+                path.push_back(false);
+            }
+            std::string tmp;
+            if (!m_subdescriptor_args[pos]->ToStringHelper(arg, tmp, type, cache)) return false;
+            ret += tmp;
+            while (!path.empty() && path.back()) {
+                if (path.size() > 1) ret += '}';
+                path.pop_back();
+            }
+            if (!path.empty()) path.back() = true;
+        }
+        return true;
+    }
+
+public:
+    QRH3Descriptor(std::unique_ptr<PubkeyProvider> key, std::vector<std::unique_ptr<DescriptorImpl>> descs, std::vector<int> depths) : DescriptorImpl(Vector(std::move(key)), std::move(descs), "qrh3"), m_depths(std::move(depths))
+    {
+        assert(m_subdescriptor_args.size() == m_depths.size());
+    }
+    // v2 and v3 are both P2QRH: an imported qrh3() descriptor can be made
+    // the wallet's active P2QRH descriptor. New wallets create qrh().
+    std::optional<OutputType> GetOutputType() const override { return OutputType::BECH32M_QRH; }
+    bool IsSingleType() const final { return true; }
+
+    // scriptPubKey: OP_3 + push(32) + 32 bytes.
+    std::optional<int64_t> ScriptSize() const override { return 1 + 1 + 32; }
+
+    // Key path, as tr() assumes: a signature of up to 65 bytes and the
+    // 66-byte opening, each with its length prefix.
+    std::optional<int64_t> MaxSatisfactionWeight(bool) const override { return 1 + 65 + 1 + 66; }
+    std::optional<int64_t> MaxSatisfactionElems() const override { return 2; }
+
+    std::unique_ptr<DescriptorImpl> Clone() const override
+    {
+        std::vector<std::unique_ptr<DescriptorImpl>> subdescs;
+        subdescs.reserve(m_subdescriptor_args.size());
+        for (const auto& d : m_subdescriptor_args)
+            subdescs.push_back(d->Clone());
+        return std::make_unique<QRH3Descriptor>(m_pubkey_args.at(0)->Clone(), std::move(subdescs), m_depths);
+    }
+};
+
+/** A parsed rawqrh3(KEY,ROOT) descriptor: a P2QRH v3 output committing to
+ *  KEY and to the 32-byte script_root ROOT as given, with scheme_id =
+ *  QRH_SCHEME_SCHNORR. It describes an output whose tree, or whose no-tree
+ *  root's chain code, is not known, and it can only be spent by key path.
+ *  See doc/p2qrh-v3.md. */
+class RawQRH3Descriptor final : public DescriptorImpl
+{
+    const uint256 m_script_root;
+
+protected:
+    bool ToStringSubScriptHelper(const SigningProvider*, std::string& ret, const StringType, const DescriptorCache* = nullptr) const override
+    {
+        // Written after the key: rawqrh3(KEY,ROOT).
+        ret = HexStr(m_script_root);
+        return true;
+    }
+    std::vector<CScript> MakeScripts(const std::vector<CPubKey>& keys, std::span<const CScript> scripts, FlatSigningProvider& out) const override
+    {
+        assert(scripts.empty());
+        assert(keys.size() == 1);
+        const XOnlyPubKey xpk(keys[0]);
+        if (!xpk.IsFullyValid()) return {};
+        QRH3SpendData spenddata;
+        spenddata.scheme_id = truenorth::QRH_SCHEME_SCHNORR;
+        spenddata.pubkey = xpk;
+        spenddata.script_root = m_script_root;
+        const uint256 commitment{truenorth::ComputeQRH3Commitment(spenddata.scheme_id, spenddata.script_root, xpk)};
+        out.qrh3_spend_data[commitment] = std::move(spenddata);
+        return Vector(GetScriptForDestination(WitnessV3QRH{commitment}));
+    }
+
+public:
+    RawQRH3Descriptor(std::unique_ptr<PubkeyProvider> key, const uint256& script_root) : DescriptorImpl(Vector(std::move(key)), "rawqrh3"), m_script_root(script_root) {}
+    std::optional<OutputType> GetOutputType() const override { return OutputType::BECH32M_QRH; }
+    bool IsSingleType() const final { return true; }
+    std::optional<int64_t> ScriptSize() const override { return 1 + 1 + 32; }
+    std::optional<int64_t> MaxSatisfactionWeight(bool) const override { return 1 + 65 + 1 + 66; }
+    std::optional<int64_t> MaxSatisfactionElems() const override { return 2; }
+    std::unique_ptr<DescriptorImpl> Clone() const override
+    {
+        return std::make_unique<RawQRH3Descriptor>(m_pubkey_args.at(0)->Clone(), m_script_root);
+    }
+};
+
 class RawTRDescriptor final : public DescriptorImpl
 {
 protected:
@@ -2374,11 +2513,15 @@ std::vector<std::unique_ptr<DescriptorImpl>> ParseScript(uint32_t& key_exp_index
         error = "Can only have addr() at top level";
         return {};
     }
-    if (ctx == ParseScriptContext::TOP && Func("tr", expr)) {
+    // qrh3(KEY) and qrh3(KEY,TREE) (P2QRH v3, doc/p2qrh-v3.md) are written as
+    // tr() and parsed by the same code.
+    const bool is_qrh3{ctx == ParseScriptContext::TOP && Func("qrh3", expr)};
+    if (is_qrh3 || (ctx == ParseScriptContext::TOP && Func("tr", expr))) {
+        const std::string fn{is_qrh3 ? "qrh3" : "tr"};
         auto arg = Expr(expr);
         auto internal_keys = ParsePubkey(key_exp_index, arg, ParseScriptContext::P2TR, out, error);
         if (internal_keys.empty()) {
-            error = strprintf("tr(): %s", error);
+            error = strprintf("%s(): %s", fn, error);
             return {};
         }
         size_t max_providers_len = internal_keys.size();
@@ -2387,7 +2530,7 @@ std::vector<std::unique_ptr<DescriptorImpl>> ParseScript(uint32_t& key_exp_index
         std::vector<int> depths; //!< depth in the tree of each subexpression (same length subscripts)
         if (expr.size()) {
             if (!Const(",", expr)) {
-                error = strprintf("tr: expected ',', got '%c'", expr[0]);
+                error = strprintf("%s: expected ',', got '%c'", fn, expr[0]);
                 return {};
             }
             /** The path from the top of the tree to what we're currently processing.
@@ -2401,7 +2544,7 @@ std::vector<std::unique_ptr<DescriptorImpl>> ParseScript(uint32_t& key_exp_index
                 while (Const("{", expr)) {
                     branches.push_back(false); // new left branch
                     if (branches.size() > TAPROOT_CONTROL_MAX_NODE_COUNT) {
-                        error = strprintf("tr() supports at most %i nesting levels", TAPROOT_CONTROL_MAX_NODE_COUNT);
+                        error = strprintf("%s() supports at most %i nesting levels", fn, TAPROOT_CONTROL_MAX_NODE_COUNT);
                         return {};
                     }
                 }
@@ -2414,7 +2557,7 @@ std::vector<std::unique_ptr<DescriptorImpl>> ParseScript(uint32_t& key_exp_index
                 // Process closing braces; one is expected for every right branch we were in.
                 while (branches.size() && branches.back()) {
                     if (!Const("}", expr)) {
-                        error = strprintf("tr(): expected '}' after script expression");
+                        error = strprintf("%s(): expected '}' after script expression", fn);
                         return {};
                     }
                     branches.pop_back(); // move up one level after encountering '}'
@@ -2422,7 +2565,7 @@ std::vector<std::unique_ptr<DescriptorImpl>> ParseScript(uint32_t& key_exp_index
                 // If after that, we're at the end of a left branch, expect a comma.
                 if (branches.size() && !branches.back()) {
                     if (!Const(",", expr)) {
-                        error = strprintf("tr(): expected ',' after script expression");
+                        error = strprintf("%s(): expected ',' after script expression", fn);
                         return {};
                     }
                     branches.back() = true; // And now we're in a right branch.
@@ -2430,7 +2573,7 @@ std::vector<std::unique_ptr<DescriptorImpl>> ParseScript(uint32_t& key_exp_index
             } while (branches.size());
             // After we've explored a whole tree, we must be at the end of the expression.
             if (expr.size()) {
-                error = strprintf("tr(): expected ')' after script expression");
+                error = strprintf("%s(): expected ')' after script expression", fn);
                 return {};
             }
         }
@@ -2444,13 +2587,13 @@ std::vector<std::unique_ptr<DescriptorImpl>> ParseScript(uint32_t& key_exp_index
                     vec.emplace_back(vec.at(0)->Clone());
                 }
             } else if (vec.size() != max_providers_len) {
-                error = strprintf("tr(): Multipath subscripts have mismatched lengths");
+                error = strprintf("%s(): Multipath subscripts have mismatched lengths", fn);
                 return {};
             }
         }
 
         if (internal_keys.size() > 1 && internal_keys.size() != max_providers_len) {
-            error = strprintf("tr(): Multipath internal key mismatches multipath subscripts lengths");
+            error = strprintf("%s(): Multipath internal key mismatches multipath subscripts lengths", fn);
             return {};
         }
 
@@ -2466,13 +2609,49 @@ std::vector<std::unique_ptr<DescriptorImpl>> ParseScript(uint32_t& key_exp_index
             for (auto& subs : subscripts) {
                 this_subs.emplace_back(std::move(subs.at(i)));
             }
-            ret.emplace_back(std::make_unique<TRDescriptor>(std::move(internal_keys.at(i)), std::move(this_subs), depths));
+            if (is_qrh3) {
+                ret.emplace_back(std::make_unique<QRH3Descriptor>(std::move(internal_keys.at(i)), std::move(this_subs), depths));
+            } else {
+                ret.emplace_back(std::make_unique<TRDescriptor>(std::move(internal_keys.at(i)), std::move(this_subs), depths));
+            }
         }
         return ret;
 
 
     } else if (Func("tr", expr)) {
         error = "Can only have tr at top level";
+        return {};
+    } else if (Func("qrh3", expr)) {
+        error = "Can only have qrh3 at top level";
+        return {};
+    }
+    if (ctx == ParseScriptContext::TOP && Func("rawqrh3", expr)) {
+        // rawqrh3(KEY,ROOT): a P2QRH v3 output for KEY with the 32-byte
+        // script_root given in hex; see doc/p2qrh-v3.md.
+        auto arg = Expr(expr);
+        if (!Const(",", expr)) {
+            error = "rawqrh3(): expected a key and a 32-byte script root";
+            return {};
+        }
+        const std::string root_hex(expr.begin(), expr.end());
+        const auto root_bytes{TryParseHex<unsigned char>(root_hex)};
+        if (!root_bytes || root_bytes->size() != uint256::size()) {
+            error = "rawqrh3(): script root is not 32 bytes of hex";
+            return {};
+        }
+        auto keys = ParsePubkey(key_exp_index, arg, ParseScriptContext::P2TR, out, error);
+        if (keys.empty()) {
+            error = strprintf("rawqrh3(): %s", error);
+            return {};
+        }
+        ++key_exp_index;
+        const uint256 script_root{std::span<const unsigned char>{*root_bytes}};
+        for (auto& pubkey : keys) {
+            ret.emplace_back(std::make_unique<RawQRH3Descriptor>(std::move(pubkey), script_root));
+        }
+        return ret;
+    } else if (Func("rawqrh3", expr)) {
+        error = "Can only have rawqrh3 at top level";
         return {};
     }
     if (ctx == ParseScriptContext::TOP && Func("rawtr", expr)) {
@@ -2758,6 +2937,53 @@ std::unique_ptr<DescriptorImpl> InferScript(const CScript& script, ParseScriptCo
         if (provider.GetQRHSpendData(commitment, spend) && spend.scheme_id == truenorth::QRH_SCHEME_SCHNORR) {
             if (auto key = InferXOnlyPubkey(spend.internal_key, ParseScriptContext::P2TR, provider)) {
                 return std::make_unique<QRHDescriptor>(std::move(key));
+            }
+        }
+    }
+
+    if (txntype == TxoutType::WITNESS_V3_QRH && ctx == ParseScriptContext::TOP) {
+        // As for v2, the key cannot be recovered from the commitment: look up
+        // the spend data a qrh3() or rawqrh3() descriptor recorded when it
+        // generated this output. See doc/p2qrh-v3.md.
+        uint256 commitment;
+        std::copy(data[0].begin(), data[0].end(), commitment.begin());
+        QRH3SpendData spend;
+        if (provider.GetQRH3SpendData(commitment, spend) && spend.scheme_id == truenorth::QRH_SCHEME_SCHNORR) {
+            if (spend.tree) {
+                // Convert the tree back to subdescriptors, as for tr().
+                const TaprootSpendData tap{spend.tree->GetSpendData()};
+                if (const auto tree{InferTaprootTree(tap, spend.tree->GetOutput())}) {
+                    bool ok = true;
+                    std::vector<std::unique_ptr<DescriptorImpl>> subscripts;
+                    std::vector<int> depths;
+                    for (const auto& [depth, script, leaf_ver] : *tree) {
+                        std::unique_ptr<DescriptorImpl> subdesc;
+                        if (leaf_ver == TAPROOT_LEAF_TAPSCRIPT) {
+                            subdesc = InferScript(CScript(script.begin(), script.end()), ParseScriptContext::P2TR, provider);
+                        }
+                        if (!subdesc) {
+                            ok = false;
+                            break;
+                        }
+                        subscripts.push_back(std::move(subdesc));
+                        depths.push_back(depth);
+                    }
+                    if (ok && !depths.empty()) {
+                        if (auto key = InferXOnlyPubkey(spend.pubkey, ParseScriptContext::P2TR, provider)) {
+                            return std::make_unique<QRH3Descriptor>(std::move(key), std::move(subscripts), std::move(depths));
+                        }
+                    }
+                }
+            }
+            if (auto key = InferXOnlyPubkey(spend.pubkey, ParseScriptContext::P2TR, provider)) {
+                // A key without a chain code commits to a zero root, which
+                // qrh3(KEY) reproduces. Any other root, whether a no-tree
+                // root or that of a tree that could not be converted, is
+                // given as it is.
+                if (!spend.tree && spend.script_root.IsNull()) {
+                    return std::make_unique<QRH3Descriptor>(std::move(key), std::vector<std::unique_ptr<DescriptorImpl>>{}, std::vector<int>{});
+                }
+                return std::make_unique<RawQRH3Descriptor>(std::move(key), spend.script_root);
             }
         }
     }

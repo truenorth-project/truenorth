@@ -151,9 +151,12 @@ has nothing to build on. This is the state until A ships, not a separate path.
       binding the `scheme_id`.
 - [x] Policy: spends with an unknown `scheme_id` or leaf version, and any
       annex, are non-standard.
-- [ ] Wallet rules: never create v3 outputs on mainnet before activation, and
-      never create an address for an inactive scheme. Whether and when
-      `getnewaddress` moves from v2 to v3 by default.
+- [x] Wallet rules: never create v3 outputs on mainnet before activation, and
+      never create an address for an inactive scheme.
+- [ ] A wallet warns before sending to a v3 address on mainnet before
+      activation.
+- [ ] Whether and when `getnewaddress` moves from v2 to v3 by default.
+- [ ] PSBT fields for a signer that does not hold the descriptor.
 - [ ] Once scripts can check a post-quantum signature, wallets add a
       post-quantum fallback leaf to v3 outputs by default, so that disabling
       elliptic-curve signatures later would not freeze them. That needs a new
@@ -167,14 +170,14 @@ has nothing to build on. This is the state until A ships, not a separate path.
 
 Tests that must exist before activation:
 
-- [ ] Spending an existing output through every other `scheme_id` fails.
-- [ ] A revealed opening alone, or with any unknown value the spender
+- [x] Spending an existing output through every other `scheme_id` fails.
+- [x] A revealed opening alone, or with any unknown value the spender
       chooses, never spends an output.
-- [ ] Wrong pubkey, wrong `script_root`, wrong Merkle path and wrong tag each
+- [x] Wrong pubkey, wrong `script_root`, wrong Merkle path and wrong tag each
       fail.
-- [ ] An unknown `scheme_id` or leaf version with a matching commitment
+- [x] An unknown `scheme_id` or leaf version with a matching commitment
       succeeds under consensus rules and is refused by policy.
-- [ ] v2 behaviour is unchanged (the existing P2QRH vectors still pass).
+- [x] v2 behaviour is unchanged (the existing P2QRH vectors still pass).
 - [x] Before activation: v3 spends are accepted by consensus and refused by
       policy, on every chain.
 - [ ] Wallet vectors for v3 in the format of

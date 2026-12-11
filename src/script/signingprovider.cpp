@@ -56,6 +56,10 @@ bool HidingSigningProvider::GetQRHSpendData(const uint256& commitment, QRHSpendD
 {
     return m_provider->GetQRHSpendData(commitment, spenddata);
 }
+bool HidingSigningProvider::GetQRH3SpendData(const uint256& commitment, QRH3SpendData& spenddata) const
+{
+    return m_provider->GetQRH3SpendData(commitment, spenddata);
+}
 std::vector<CPubKey> HidingSigningProvider::GetMuSig2ParticipantPubkeys(const CPubKey& pubkey) const
 {
     if (m_hide_origin) return {};
@@ -95,6 +99,11 @@ bool FlatSigningProvider::GetQRHSpendData(const uint256& commitment, QRHSpendDat
     return LookupHelper(qrh_spend_data, commitment, spenddata);
 }
 
+bool FlatSigningProvider::GetQRH3SpendData(const uint256& commitment, QRH3SpendData& spenddata) const
+{
+    return LookupHelper(qrh3_spend_data, commitment, spenddata);
+}
+
 std::vector<CPubKey> FlatSigningProvider::GetMuSig2ParticipantPubkeys(const CPubKey& pubkey) const
 {
     std::vector<CPubKey> participant_pubkeys;
@@ -110,6 +119,11 @@ FlatSigningProvider& FlatSigningProvider::Merge(FlatSigningProvider&& b)
     origins.merge(b.origins);
     tr_trees.merge(b.tr_trees);
     qrh_spend_data.merge(b.qrh_spend_data);
+    qrh3_spend_data.merge(b.qrh3_spend_data);
+    // The incoming chain code wins: QRH3Descriptor reads the one its own
+    // expansion has just merged in.
+    for (auto& [keyid, chaincode] : b.chaincodes)
+        chaincodes.insert_or_assign(keyid, chaincode);
     aggregate_pubkeys.merge(b.aggregate_pubkeys);
     return *this;
 }
@@ -265,6 +279,15 @@ CKeyID GetKeyForDestination(const SigningProvider& store, const CTxDestination& 
             return pub.GetID();
         }
     }
+    if (auto qrh3 = std::get_if<WitnessV3QRH>(&dest)) {
+        // A P2QRH v3 output without a script tree maps to its committed key.
+        const uint256 commitment{std::span<const unsigned char>{qrh3->begin(), qrh3->end()}};
+        QRH3SpendData spenddata;
+        CPubKey pub;
+        if (store.GetQRH3SpendData(commitment, spenddata) && !spenddata.tree && store.GetPubKeyByXOnly(spenddata.pubkey, pub)) {
+            return pub.GetID();
+        }
+    }
     return CKeyID();
 }
 
@@ -326,6 +349,14 @@ bool MultiSigningProvider::GetQRHSpendData(const uint256& commitment, QRHSpendDa
 {
     for (const auto& provider: m_providers) {
         if (provider->GetQRHSpendData(commitment, spenddata)) return true;
+    }
+    return false;
+}
+
+bool MultiSigningProvider::GetQRH3SpendData(const uint256& commitment, QRH3SpendData& spenddata) const
+{
+    for (const auto& provider : m_providers) {
+        if (provider->GetQRH3SpendData(commitment, spenddata)) return true;
     }
     return false;
 }
@@ -472,6 +503,22 @@ TaprootSpendData TaprootBuilder::GetSpendData() const
         }
     }
     return spd;
+}
+
+std::vector<unsigned char> QRH3SpendData::Opening(uint8_t spend_type) const
+{
+    std::vector<unsigned char> opening{scheme_id, spend_type};
+    opening.insert(opening.end(), script_root.begin(), script_root.end());
+    opening.insert(opening.end(), pubkey.begin(), pubkey.end());
+    return opening;
+}
+
+std::vector<unsigned char> QRH3ControlBlock(std::span<const unsigned char> taproot_control)
+{
+    assert(taproot_control.size() >= TAPROOT_CONTROL_BASE_SIZE);
+    std::vector<unsigned char> control{static_cast<unsigned char>(taproot_control[0] & TAPROOT_LEAF_MASK)};
+    control.insert(control.end(), taproot_control.begin() + TAPROOT_CONTROL_BASE_SIZE, taproot_control.end());
+    return control;
 }
 
 std::optional<std::vector<std::tuple<int, std::vector<unsigned char>, int>>> InferTaprootTree(const TaprootSpendData& spenddata, const XOnlyPubKey& output)

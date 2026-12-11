@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <chain.h>
+#include <chainparams.h>
 #include <clientversion.h>
 #include <core_io.h>
 #include <hash.h>
@@ -21,6 +22,7 @@
 #include <util/translation.h>
 #include <wallet/rpc/util.h>
 #include <wallet/wallet.h>
+#include <wallet/walletutil.h>
 
 #include <cstdint>
 #include <fstream>
@@ -236,6 +238,16 @@ static UniValue ProcessDescriptorImport(CWallet& wallet, const UniValue& data, c
                 throw JSONRPCError(RPC_WALLET_ERROR, "Cannot expand descriptor. Probably because of hardened derivations without private keys provided");
             }
             parsed_desc->ExpandPrivate(0, keys, expand_keys);
+
+            // P2QRH v3 outputs are unprotected until v3 activates, so a
+            // mainnet wallet does not take a descriptor for them before then.
+            for (const CScript& script : scripts) {
+                std::vector<std::vector<unsigned char>> solutions;
+                if (Solver(script, solutions) == TxoutType::WITNESS_V3_QRH &&
+                    !CanCreateQRH3Outputs(Params().IsTestChain(), Params().GetConsensus().QRH3Height, wallet.chain().getHeight())) {
+                    throw JSONRPCError(RPC_WALLET_ERROR, "P2QRH v3 is not active on this network. A descriptor for v3 outputs cannot be imported before it activates");
+                }
+            }
 
             // Check if all private keys are provided
             bool have_all_privkeys = !expand_keys.keys.empty();

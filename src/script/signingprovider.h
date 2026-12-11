@@ -151,6 +151,29 @@ public:
     bool operator==(const TaprootBuilder& other) const { return GetTreeTuples() == other.GetTreeTuples(); }
 };
 
+/** Spend data needed to sign a P2QRH v3 output. See doc/p2qrh-v3.md. */
+struct QRH3SpendData {
+    /** The signature scheme the commitment was constructed with. */
+    uint8_t scheme_id{0};
+    /** The committed key. For scheme_id=QRH_SCHEME_SCHNORR, an x-only pubkey. */
+    XOnlyPubKey pubkey;
+    /** The committed script root: the Merkle root of the script tree, or the
+     *  no-tree root of an output without one. */
+    uint256 script_root;
+    /** The script tree, if the output has one, finalized with pubkey as its
+     *  internal key. A v3 tree is a BIP-341 tree; only the control block
+     *  differs (see QRH3ControlBlock). */
+    std::optional<TaprootBuilder> tree;
+
+    /** The opening for a spend of the given type: scheme_id || spend_type ||
+     *  script_root || pubkey. */
+    std::vector<unsigned char> Opening(uint8_t spend_type) const;
+};
+
+/** Convert a BIP-341 control block (leaf version and parity, internal key,
+ *  path) to a P2QRH v3 control block (leaf version, path). */
+std::vector<unsigned char> QRH3ControlBlock(std::span<const unsigned char> taproot_control);
+
 /** Given a TaprootSpendData and the output key, reconstruct its script tree.
  *
  * If the output doesn't match the spenddata, or if the data in spenddata is incomplete,
@@ -174,6 +197,8 @@ public:
     virtual bool GetTaprootBuilder(const XOnlyPubKey& output_key, TaprootBuilder& builder) const { return false; }
     /** Fetch the QRH spend data for the given 32-byte commitment (the on-chain program). */
     virtual bool GetQRHSpendData(const uint256& commitment, QRHSpendData& spenddata) const { return false; }
+    /** Fetch the P2QRH v3 spend data for the given 32-byte commitment (the on-chain program). */
+    virtual bool GetQRH3SpendData(const uint256& commitment, QRH3SpendData& spenddata) const { return false; }
     virtual std::vector<CPubKey> GetMuSig2ParticipantPubkeys(const CPubKey& pubkey) const { return {}; }
 
     bool GetKeyByXOnly(const XOnlyPubKey& pubkey, CKey& key) const
@@ -219,6 +244,7 @@ public:
     bool GetTaprootSpendData(const XOnlyPubKey& output_key, TaprootSpendData& spenddata) const override;
     bool GetTaprootBuilder(const XOnlyPubKey& output_key, TaprootBuilder& builder) const override;
     bool GetQRHSpendData(const uint256& commitment, QRHSpendData& spenddata) const override;
+    bool GetQRH3SpendData(const uint256& commitment, QRH3SpendData& spenddata) const override;
     std::vector<CPubKey> GetMuSig2ParticipantPubkeys(const CPubKey& pubkey) const override;
 };
 
@@ -230,6 +256,8 @@ struct FlatSigningProvider final : public SigningProvider
     std::map<CKeyID, CKey> keys;
     std::map<XOnlyPubKey, TaprootBuilder> tr_trees; /** Map from output key to Taproot tree (which can then make the TaprootSpendData */
     std::map<uint256, QRHSpendData> qrh_spend_data; /** Map from P2QRH commitment (on-chain program) to spend data (see doc/p2qrh.md) */
+    std::map<uint256, QRH3SpendData> qrh3_spend_data; /** Map from P2QRH v3 commitment (on-chain program) to spend data (see doc/p2qrh-v3.md) */
+    std::map<CKeyID, ChainCode> chaincodes; /** Map from a BIP-32 derived key to the chain code its last derivation step produced, for P2QRH v3 no-tree roots (see doc/p2qrh-v3.md) */
     std::map<CPubKey, std::vector<CPubKey>> aggregate_pubkeys; /** MuSig2 aggregate pubkeys */
 
     bool GetCScript(const CScriptID& scriptid, CScript& script) const override;
@@ -240,6 +268,7 @@ struct FlatSigningProvider final : public SigningProvider
     bool GetTaprootSpendData(const XOnlyPubKey& output_key, TaprootSpendData& spenddata) const override;
     bool GetTaprootBuilder(const XOnlyPubKey& output_key, TaprootBuilder& builder) const override;
     bool GetQRHSpendData(const uint256& commitment, QRHSpendData& spenddata) const override;
+    bool GetQRH3SpendData(const uint256& commitment, QRH3SpendData& spenddata) const override;
     std::vector<CPubKey> GetMuSig2ParticipantPubkeys(const CPubKey& pubkey) const override;
 
     FlatSigningProvider& Merge(FlatSigningProvider&& b) LIFETIMEBOUND;
@@ -335,6 +364,7 @@ public:
     bool GetTaprootSpendData(const XOnlyPubKey& output_key, TaprootSpendData& spenddata) const override;
     bool GetTaprootBuilder(const XOnlyPubKey& output_key, TaprootBuilder& builder) const override;
     bool GetQRHSpendData(const uint256& commitment, QRHSpendData& spenddata) const override;
+    bool GetQRH3SpendData(const uint256& commitment, QRH3SpendData& spenddata) const override;
 };
 
 #endif // BITCOIN_SCRIPT_SIGNINGPROVIDER_H

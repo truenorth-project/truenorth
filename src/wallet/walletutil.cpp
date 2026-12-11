@@ -96,4 +96,12 @@ WalletDescriptor GenerateWalletDescriptor(const CExtPubKey& master_key, const Ou
     return w_desc;
 }
 
+bool CanCreateQRH3Outputs(bool is_test_chain, int activation_height, std::optional<int> tip_height)
+{
+    if (is_test_chain) return true;
+    // Active for the next block, as the mempool counts it. An unset height is
+    // the largest int, which no tip reaches.
+    return tip_height && *tip_height >= activation_height - 1;
+}
+
 } // namespace wallet

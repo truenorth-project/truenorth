@@ -73,6 +73,14 @@ public:
         return bech32::Encode(bech32::Encoding::BECH32M, m_params.Bech32HRP(), data);
     }
 
+    std::string operator()(const WitnessV3QRH& qrh) const
+    {
+        std::vector<unsigned char> data = {3};
+        data.reserve(53);
+        ConvertBits<8, 5, true>([&](unsigned char c) { data.push_back(c); }, qrh.begin(), qrh.end());
+        return bech32::Encode(bech32::Encoding::BECH32M, m_params.Bech32HRP(), data);
+    }
+
     std::string operator()(const WitnessUnknown& id) const
     {
         const std::vector<unsigned char>& program = id.GetWitnessProgram();
@@ -191,6 +199,12 @@ CTxDestination DecodeDestination(const std::string& str, const CChainParams& par
 
             if (version == 2 && data.size() == WITNESS_V2_QRH_SIZE) {
                 WitnessV2QRH qrh;
+                std::copy(data.begin(), data.end(), qrh.begin());
+                return qrh;
+            }
+
+            if (version == 3 && data.size() == WITNESS_V3_QRH_SIZE) {
+                WitnessV3QRH qrh;
                 std::copy(data.begin(), data.end(), qrh.begin());
                 return qrh;
             }

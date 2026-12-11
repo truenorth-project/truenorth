@@ -128,6 +128,8 @@ BASE_SCRIPTS = [
     'p2p_blockfilters.py',
     'feature_assumevalid.py',
     'wallet_taproot.py',
+    'wallet_qrh3.py',
+    'wallet_qrh3_mainnet.py',
     'feature_bip68_sequence.py',
     'rpc_packages.py',
     'rpc_bind.py --ipv4',

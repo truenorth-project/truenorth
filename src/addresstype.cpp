@@ -94,9 +94,9 @@ bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet)
         return true;
     }
     case TxoutType::WITNESS_V3_QRH: {
-        // No v3 destination type yet: encode it as any witness program of an
-        // unknown version, as before v3 had a TxoutType.
-        addressRet = WitnessUnknown{3, vSolutions[0]};
+        WitnessV3QRH qrh;
+        std::copy(vSolutions[0].begin(), vSolutions[0].end(), qrh.begin());
+        addressRet = qrh;
         return true;
     }
     case TxoutType::ANCHOR: {
@@ -160,6 +160,11 @@ public:
         return CScript() << OP_2 << ToByteVector(qrh);
     }
 
+    CScript operator()(const WitnessV3QRH& qrh) const
+    {
+        return CScript() << OP_3 << ToByteVector(qrh);
+    }
+
     CScript operator()(const WitnessUnknown& id) const
     {
         return CScript() << CScript::EncodeOP_N(id.GetWitnessVersion()) << id.GetWitnessProgram();
@@ -177,6 +182,7 @@ public:
     bool operator()(const WitnessV0ScriptHash& dest) const { return true; }
     bool operator()(const WitnessV1Taproot& dest) const { return true; }
     bool operator()(const WitnessV2QRH& dest) const { return true; }
+    bool operator()(const WitnessV3QRH& dest) const { return true; }
     bool operator()(const WitnessUnknown& dest) const { return true; }
 };
 } // namespace
