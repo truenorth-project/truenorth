@@ -376,14 +376,16 @@ PrecomputedTransactionData PrecomputePSBTData(const PartiallySignedTransaction& 
 }
 
 /** Whether signatures for this output take BIP-341's hash types, where a
- *  64-byte signature means SIGHASH_DEFAULT: Taproot, and P2QRH v3
- *  (doc/p2qrh-v3.md), whose signature messages are BIP-341's. */
+ *  64-byte signature means SIGHASH_DEFAULT: Taproot, and P2QRH v2 and v3
+ *  (doc/p2qrh.md, doc/p2qrh-v3.md), whose signature messages are BIP-341's. */
 static bool UsesBIP341HashTypes(const CScript& script)
 {
     if (script.IsPayToTaproot()) return true;
     int version;
     std::vector<unsigned char> program;
-    return script.IsWitnessProgram(version, program) && version == 3 && program.size() == WITNESS_V3_QRH_SIZE;
+    if (!script.IsWitnessProgram(version, program)) return false;
+    return (version == 2 && program.size() == WITNESS_V2_QRH_SIZE) ||
+           (version == 3 && program.size() == WITNESS_V3_QRH_SIZE);
 }
 
 PSBTError SignPSBTInput(const SigningProvider& provider, PartiallySignedTransaction& psbt, int index, const PrecomputedTransactionData* txdata, std::optional<int> sighash,  SignatureData* out_sigdata, bool finalize)

@@ -314,6 +314,33 @@ class PSBTTest(BitcoinTestFramework):
 
         wallet.unloadwallet()
 
+    def test_qrh_default_sighash(self):
+        self.log.info("Test that a P2QRH input is signed with SIGHASH_DEFAULT unless another type is asked for")
+        self.nodes[0].createwallet("qrh_sighash")
+        wallet = self.nodes[0].get_wallet_rpc("qrh_sighash")
+        def_wallet = self.nodes[0].get_wallet_rpc(self.default_wallet_name)
+
+        def_wallet.sendtoaddress(wallet.getnewaddress(address_type="bech32m-qrh"), 5)
+        self.generate(self.nodes[0], 6)
+        psbt = wallet.walletcreatefundedpsbt([], [{def_wallet.getnewaddress(): 1}])["psbt"]
+
+        # A P2QRH witness is [signature, pubkey, scheme_id]. Its signature
+        # follows BIP-341: 64 bytes for the default hash type, 65 with any
+        # other type named in the last byte.
+        signed = wallet.walletprocesspsbt(psbt)
+        assert_equal(signed["complete"], True)
+        witness = self.nodes[0].decoderawtransaction(signed["hex"])["vin"][0]["txinwitness"]
+        assert_equal(len(witness), 3)
+        assert_equal(len(witness[0]), 2 * 64)
+
+        signed = wallet.walletprocesspsbt(psbt, True, "ALL")
+        assert_equal(signed["complete"], True)
+        witness = self.nodes[0].decoderawtransaction(signed["hex"])["vin"][0]["txinwitness"]
+        assert_equal(len(witness[0]), 2 * 65)
+        assert witness[0].endswith("01")
+
+        wallet.unloadwallet()
+
     def test_sighash_adding(self):
         self.log.info("Test adding of sighash type field")
         self.nodes[0].createwallet("sighash_adding")
@@ -1233,6 +1260,7 @@ class PSBTTest(BitcoinTestFramework):
         if not self.options.usecli:
             self.test_sighash_mismatch()
         self.test_sighash_adding()
+        self.test_qrh_default_sighash()
 
 if __name__ == '__main__':
     PSBTTest(__file__).main()
