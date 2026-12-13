@@ -184,7 +184,7 @@ Tests that must exist before activation:
 - [x] v2 behaviour is unchanged (the existing P2QRH vectors still pass).
 - [x] Before activation: v3 spends are accepted by consensus and refused by
       policy, on every chain.
-- [ ] Wallet vectors for v3 in the format of
+- [x] Wallet vectors for v3 in the format of
       `src/test/data/p2qrh_wallet_vectors.json`.
 
 ## Choosing a post-quantum scheme

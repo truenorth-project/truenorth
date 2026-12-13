@@ -414,13 +414,40 @@ on any chain where a height is set.
 
 ## Test vectors and tests
 
-Before activation, in the format of `src/test/data/p2qrh_wallet_vectors.json`:
+`src/test/data/p2qrh3_wallet_vectors.json` covers what a wallet implementing
+v3 needs to match, in the format of the v2 vectors
+(`src/test/data/p2qrh_wallet_vectors.json`):
 
-- commitments, scriptPubKeys and addresses on every chain, with and without
-  script trees, including derived no-tree roots and the `0x00…00` fallback;
-- key-path and script-path spends for `scheme_id=0x01`, with intermediate
-  hashes, the signature message, the witness and the final transaction;
-- witnesses that must fail, with their script errors.
+- key hash, commitment, scriptPubKey, address on every chain and both
+  openings, for raw keys, a derived no-tree root, the `0x00…00` fallback, and
+  a 1,312-byte key under an inactive scheme;
+- addresses a wallet must reject, and addresses that are valid but are not
+  P2QRH v3;
+- script trees of one to four leaves, with leaf hashes, script roots and the
+  control block of every leaf;
+- BIP32 derivation from the standard BIP39 test mnemonic, for mainnet and
+  testnet4: `qrh3()` descriptors, and for the first receive and change keys
+  the chain code, no-tree root, commitment and address. No derivation path is
+  defined for v3 yet, and the vectors' account path is an example;
+- the other descriptor forms: a raw key, an extended key used as it is, a
+  ranged script tree and `rawqrh3()`;
+- signed key-path spends, one with `SIGHASH_DEFAULT` and one with every
+  sighash type, and a script-path spend of two inputs, each with the BIP-341
+  intermediate hashes, the signature message, the sighash, the witness and
+  the final transaction;
+- witnesses consensus must reject on either path, with the script error for
+  each;
+- spends through the two upgrade hooks, which consensus accepts and policy
+  refuses.
+
+Signatures use 32 zero bytes as BIP-340 `aux_rand`, as TrueNorth Core does, so
+a wallet that does the same reproduces them byte for byte.
+
+`contrib/testgen/gen_p2qrh3_vectors.py` generates the file from the functional
+test framework's Python implementation; `src/test/p2qrh3_vector_tests.cpp`
+checks every value against TrueNorth Core's descriptor, signing and script
+code. The format can still change until v3 activates, and the vectors change
+with it.
 
 Tests:
 
