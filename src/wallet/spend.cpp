@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <algorithm>
+#include <chainparams.h>
 #include <common/args.h>
 #include <common/messages.h>
 #include <common/system.h>
@@ -29,6 +30,7 @@
 #include <wallet/spend.h>
 #include <wallet/transaction.h>
 #include <wallet/wallet.h>
+#include <wallet/walletutil.h>
 
 #include <cmath>
 
@@ -1085,6 +1087,12 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     ReserveDestination reservedest(&wallet, change_type);
     unsigned int outputs_to_subtract_fee_from = 0; // The number of outputs which we are subtracting the fee from
     for (const auto& recipient : vecSend) {
+        // Until P2QRH v3 activates, consensus does not protect v3 outputs,
+        // so on mainnet the wallet does not pay to one before then.
+        if (std::holds_alternative<WitnessV3QRH>(recipient.dest) &&
+            !CanCreateQRH3Outputs(Params().IsTestChain(), Params().GetConsensus().QRH3Height, wallet.chain().getHeight())) {
+            return util::Error{_("P2QRH v3 is not active on this network. Coins sent to a v3 address before it activates can be spent by any miner")};
+        }
         if (IsDust(recipient, wallet.chain().relayDustFee())) {
             return util::Error{_("Transaction amount too small")};
         }

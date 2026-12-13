@@ -158,8 +158,7 @@ has nothing to build on. This is the state until A ships, not a separate path.
       annex, are non-standard.
 - [x] Wallet rules: never create v3 outputs on mainnet before activation, and
       never create an address for an inactive scheme.
-- [ ] A wallet warns before sending to a v3 address on mainnet before
-      activation.
+- [x] A wallet does not pay to a v3 address on mainnet before activation.
 - [ ] Whether and when `getnewaddress` moves from v2 to v3 by default.
 - [ ] PSBT fields for a signer that does not hold the descriptor.
 - [ ] Once scripts can check a post-quantum signature, wallets add a

@@ -353,9 +353,13 @@ consensus and refused by policy keeps it open.
 ## No mainnet use before activation
 
 Until v3 activates, consensus does not protect v3 outputs: any miner can spend
-one. Wallets must not create v3 outputs on mainnet before activation, must not
-create an address for an inactive scheme on any chain, and should warn before
-sending to a v3 address on mainnet until then.
+one. Wallets must not create v3 outputs on mainnet before activation, whether
+by handing out an address or by paying to one, and must not create an address
+for an inactive scheme on any chain.
+
+TrueNorth Core's wallet refuses both on mainnet until v3 is active for the
+next block: importing a descriptor for v3 outputs, and creating a transaction
+that pays to a v3 address. A raw transaction made by hand is not checked.
 
 Multisig, timelocks and escrow are for regtest and testnet4 until mainnet
 activation. n-of-n multisig on mainnet works today through MuSig2 on v2, with
@@ -399,8 +403,8 @@ on any chain where a height is set.
   as `qrh()` (`bech32m-qrh`), so importing a pair as active makes a wallet's
   P2QRH addresses v3 addresses; new wallets create `qrh()`. Changing the
   default is a separate decision (see the decision record's open questions).
-- A wallet refuses to import a descriptor for v3 outputs on mainnet until v3
-  is active for the next block
+- A wallet refuses to import a descriptor for v3 outputs, and to pay to a v3
+  address, on mainnet until v3 is active for the next block
   (see [No mainnet use before activation](#no-mainnet-use-before-activation)).
 - PSBT: a signer that holds the descriptor signs a v3 input, and a script-path
   spend records its signatures in the BIP-371 script signature field. Fields

@@ -2,19 +2,22 @@
 # Copyright (c) 2026 The TrueNorth developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Test that a mainnet wallet takes no P2QRH v3 descriptor before activation.
+"""Test that a mainnet wallet creates no P2QRH v3 output before activation.
 
 Until v3 is active, consensus does not protect v3 outputs, so a wallet on
-mainnet must not hand out addresses for them (doc/p2qrh-v3.md, "No mainnet
-use before activation"). The node runs on mainnet without peers and mines
-nothing.
+mainnet must not hand out addresses for them or pay to one (doc/p2qrh-v3.md,
+"No mainnet use before activation"). The node runs on mainnet without peers
+and mines nothing.
 """
 
 import re
 
 from test_framework.key import H_POINT
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal
+from test_framework.util import (
+    assert_equal,
+    assert_raises_rpc_error,
+)
 
 
 class WalletQRH3MainnetTest(BitcoinTestFramework):
@@ -64,6 +67,20 @@ class WalletQRH3MainnetTest(BitcoinTestFramework):
         result = watch.importdescriptors([{"desc": self.with_checksum(f"addr({address})"), "timestamp": "now"}])[0]
         assert_equal(result["success"], False)
         assert "P2QRH v3 is not active on this network" in result["error"]["message"], result["error"]["message"]
+
+        self.log.info("The wallet does not pay to a v3 address")
+        seed = node.get_wallet_rpc("seed")
+        not_active = "P2QRH v3 is not active on this network. Coins sent to a v3 address before it activates can be spent by any miner"
+        # sendtoaddress and sendmany report any failure to create the
+        # transaction under the code for insufficient funds.
+        assert_raises_rpc_error(-6, not_active, seed.sendtoaddress, address, 1)
+        assert_raises_rpc_error(-6, not_active, seed.sendmany, "", {seed.getnewaddress(): 1, address: 1})
+        assert_raises_rpc_error(-4, not_active, seed.walletcreatefundedpsbt, [], [{address: 1}])
+        # The refusal is about the address: paying a v2 address gets as far as
+        # finding that this wallet has no coins.
+        v2_address = seed.getnewaddress()
+        assert v2_address.startswith("north1z"), v2_address
+        assert_raises_rpc_error(-6, "Insufficient funds", seed.sendtoaddress, v2_address, 1)
 
         self.log.info("A v2 descriptor is imported as before")
         result = v3.importdescriptors([{"desc": self.with_checksum(f"qrh({xprv}/3/*)"), "timestamp": "now", "range": [0, 5]}])[0]
