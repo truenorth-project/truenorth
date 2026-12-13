@@ -191,6 +191,57 @@ jobs:
         # belt-and-suspenders manual check, run from `test/truenorth/all.sh`
         # or directly before a release tag.
 
+  fuzz-smoke:
+    name: Linux x86_64 -- fuzz targets on fixed inputs
+    # Not fuzzing: every fuzz target runs once on four fixed inputs, to catch
+    # a target that fails on any input at all. See test/run-fuzz-smoke.sh.
+    #
+    # A job of its own: a fuzz binary that executes its targets needs
+    # BUILD_FOR_FUZZING, which compiles the whole tree with different
+    # definitions and builds nothing but the fuzz binary. It shares no
+    # objects with build-and-smoke-test, so it keeps a ccache of its own.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install apt dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            build-essential cmake pkg-config \
+            libboost-dev libevent-dev libsqlite3-dev libnuma-dev \
+            ccache
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-fuzz-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: |
+            ccache-fuzz-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Configure
+        # BUILD_FOR_FUZZING without a fuzzing engine: the binary then runs a
+        # target once per input file, which is all this job needs.
+        run: |
+          cmake -B build \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DENABLE_IPC=OFF \
+            -DBUILD_FOR_FUZZING=ON
+
+      - name: Build fuzz
+        run: cmake --build build --parallel 4 --target fuzz
+
+      - name: Run every fuzz target on fixed inputs
+        timeout-minutes: 30
+        run: ./test/run-fuzz-smoke.sh build/bin/fuzz test/ci-known-failing-fuzz-targets.txt
+
   functional-tests:
     name: Functional suite (nightly)
     # Nightly and on demand only. On a 2-core runner this takes hours, which is
