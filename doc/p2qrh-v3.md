@@ -358,7 +358,9 @@ create an address for an inactive scheme on any chain, and should warn before
 sending to a v3 address on mainnet until then.
 
 Multisig, timelocks and escrow are for regtest and testnet4 until mainnet
-activation. n-of-n multisig on mainnet works today through MuSig2 on v2.
+activation. n-of-n multisig on mainnet works today through MuSig2 on v2, with
+the signing session run outside the wallet ([`doc/p2qrh.md`](p2qrh.md),
+"Signature aggregation").
 
 ## Activation
 
@@ -383,7 +385,8 @@ on any chain where a height is set.
 - A descriptor `qrh3(KEY)` for key-path outputs and `qrh3(KEY,TREE)` with
   script trees, `TREE` written as in `tr()`. `qrh3(KEY)` uses the no-tree root
   from [No-tree outputs](#no-tree-outputs). `KEY` may be a MuSig2 aggregate
-  where descriptors support it.
+  where descriptors support it; the wallet derives its addresses and does not
+  sign for it yet.
 - A descriptor `rawqrh3(KEY,ROOT)` for an output whose `script_root` is known
   only as a value: `ROOT` is its 32 bytes in hex, in the byte order of the
   opening. It can be spent by key path only. A no-tree root cannot be

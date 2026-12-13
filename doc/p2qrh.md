@@ -155,6 +155,12 @@ participants aggregate their pubkeys off-chain; the resulting aggregate pubkey
 goes into the commitment; key-path spending uses a single Schnorr signature.
 Same code path as Taproot's BIP-341/342/327 stack.
 
+TrueNorth Core's wallet accepts `musig()` key expressions in descriptors, and
+derives and watches their addresses. It does not take part in a MuSig2 signing
+session yet: it creates no nonces and no partial signatures, so the
+participants produce the signature with other software. A PSBT carries the
+BIP-373 MuSig2 fields unchanged.
+
 PQ schemes may or may not support aggregation depending on their properties;
 this is defined per-scheme in their activation specification.
 
@@ -234,7 +240,7 @@ scheme or a script path means moving coins to a new address with an ordinary
 transaction, under any upgrade design.
 
 Until v3 activates, n-of-n multisig is available on v2 through MuSig2 key
-aggregation (below); k-of-n multisig, timelocks and escrow need the v3 script
+aggregation (below), signed outside the wallet for now; k-of-n multisig, timelocks and escrow need the v3 script
 path.
 
 The options considered, the precedent, and the risks this plan has to manage
