@@ -437,6 +437,10 @@ BOOST_AUTO_TEST_CASE(qrh3_descriptor_strings)
     BOOST_CHECK_EQUAL(ParseError("rawqrh3(" + key + "," + root_hex + "00)"), "rawqrh3(): script root is not 32 bytes of hex");
     BOOST_CHECK_EQUAL(ParseError("qrh3(" + key + ",{" + pk_a + "})"), "qrh3(): expected ',' after script expression");
     BOOST_CHECK_MESSAGE(ParseError("qrh3(00)").starts_with("qrh3(): "), ParseError("qrh3(00)"));
+    // Nothing may follow a musig() expression but a derivation path.
+    const std::string musig{"musig(" + HexStr(FixedKey(0x44).GetPubKey()) + "," + HexStr(FixedKey(0x45).GetPubKey()) + ")"};
+    BOOST_CHECK_EQUAL(ParseError("qrh3(" + musig + "junk)"), "qrh3(): Unexpected characters after musig() expression");
+    BOOST_CHECK_EQUAL(ParseError("qrh(" + musig + "junk)"), "qrh(): Unexpected characters after musig() expression");
     // tr() keeps its own name in the code the two share.
     BOOST_CHECK_EQUAL(ParseError("tr(" + key + ",{" + pk_a + "})"), "tr(): expected ',' after script expression");
 }
