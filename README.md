@@ -374,6 +374,9 @@ validate a wallet, or offer to send coins. Download binaries from the
 [releases page](https://github.com/truenorth-project/truenorth/releases) and nowhere else,
 then verify the signature as described under [Pre-built binaries](#pre-built-binaries).
 
+Who maintains the project, and what each maintainer can do, is in
+[`MAINTAINERS.md`](MAINTAINERS.md).
+
 The project communicates in these places and nowhere else:
 
 - **Website** — <https://truenorth-project.github.io/>

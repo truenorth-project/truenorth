@@ -3,8 +3,9 @@ Release Process
 
 ## Before tagging
 
-There are no release branches. The maintainer commits directly to `master` and
-tags from there, so everything below happens on `master`.
+There are no release branches. The lead maintainer
+([`MAINTAINERS.md`](/MAINTAINERS.md)) tags releases from `master`, so
+everything below happens on `master`.
 
 * Set the version in [`CMakeLists.txt`](/CMakeLists.txt). Release candidates
   additionally set `CLIENT_VERSION_RC`.
