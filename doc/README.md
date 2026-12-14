@@ -51,6 +51,7 @@ For TrueNorth-specific docs, see [`/README.md`](../README.md) at the repo root.
 
 ## Release process
 
+- [`consensus-changes.md`](consensus-changes.md). How a consensus change is proposed, specified, tested on testnet4 and activated on mainnet, with the minimum period for each step.
 - [`release-process.md`](release-process.md). Inherited Bitcoin Core release flow doc. TrueNorth release tagging runs through the GitHub Actions workflow in `.github/workflows/release.yml`; historical Bitcoin Core release notes have been dropped from the repo.
 
 ---

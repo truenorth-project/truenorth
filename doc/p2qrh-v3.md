@@ -368,16 +368,18 @@ the signing session run outside the wallet ([`doc/p2qrh.md`](p2qrh.md),
 
 ## Activation
 
-Open; septentrion's decision after review of this specification. To settle:
+v3 activates at a fixed block height, without miner signalling, under the
+process in [`doc/consensus-changes.md`](consensus-changes.md):
 
-- the method: a fixed height with long notice, or miner signalling with a
-  fallback height;
-- the height on mainnet, the notice period, and how long v3 runs on testnet4
-  first;
-- confirming the main miners run the enforcing release before the height.
+- a release sets a testnet4 height, and v3 is active there for at least 14
+  days before a mainnet height is chosen;
+- the mainnet height ships in a release at least 20,160 blocks, four weeks at
+  the target spacing, before it is reached;
+- 10,080 blocks before the height, a public count shows how many of the last
+  5,040 blocks were found by miners that have confirmed they run the
+  enforcing release. The height does not depend on the count.
 
-Testnet4 and regtest can enable v3 from a height in the implementing release,
-so it can be tested long before mainnet.
+No height is set yet, on testnet4 or on mainnet.
 
 The implementation activates v3 at a per-chain height (`QRH3Height`), unset
 on every network. Regtest sets one with

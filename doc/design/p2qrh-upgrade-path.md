@@ -113,9 +113,9 @@ has nothing to build on. This is the state until A ships, not a separate path.
    a few miners, so "most miners enforce" depends on a few operators.
    A non-upgraded miner's own policy refuses v3 spends, so accidental
    inclusion is unlikely.
-   *Plan:* choose the activation method deliberately (see open questions), give
-   long notice, and confirm that the main miners run the new release before
-   the height.
+   *Plan:* a fixed height with notice, and a public count of the miners that
+   run the new release before the height
+   ([`doc/consensus-changes.md`](../consensus-changes.md)).
 3. **Work for existing v2 implementers.** The in-tree wallet vectors, the
    independent vector set and third-party wallets all target v2, and each must
    add v3. The v2 vectors become the legacy set.
@@ -167,8 +167,9 @@ has nothing to build on. This is the state until A ships, not a separate path.
       leaf version or an `OP_SUCCESSx` opcode: under tapscript's 520-byte
       stack element limit, an unknown public key type cannot carry a
       post-quantum signature.
-- [ ] Activation: method, height, notice period, and the testnet4 period
-      before it.
+- [x] Activation method, notice period and testnet4 period
+      ([`doc/consensus-changes.md`](../consensus-changes.md)).
+- [ ] The testnet4 height, then the mainnet height.
 - [ ] An **Upgradability** section stating, for each consensus rule, what a
       later soft fork can add on top of it.
 
@@ -275,8 +276,6 @@ signature.
 
 ## Open questions
 
-- Activation method: a fixed height with long notice, or miner signalling with
-  a fallback height.
 - When wallets stop creating v2 addresses by default.
 - How to word the change for exchanges and other integrators.
 - Which post-quantum scheme activates first, and when (see
