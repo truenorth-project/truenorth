@@ -108,6 +108,12 @@ workflow artifacts for 14 days instead of uploading them. Use it before a
 release that changes the workflow or `depends/`. Tick **publish** only to
 rebuild and upload an existing release; tag pushes always publish.
 
+Only the lead maintainer's account publishes. A manual run with **publish**
+ticked, or a re-run of a publishing run, started by anyone else stops at the
+first job, `publisher`. Test builds are open to anyone who can run workflows.
+The check prevents accidents and is not a security boundary; the signature
+over `SHA256SUMS` is what a downloader relies on.
+
 **The builds are not reproducible.** Neither the provenance attestation nor
 the GPG signature lets anyone recompile the tag and confirm it yields the
 published bytes. Say so in the release notes rather than implying otherwise.
