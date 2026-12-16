@@ -80,6 +80,7 @@ add_executable(test_bitcoin
   pow_tests.cpp
   prevector_tests.cpp
   qrh3_descriptor_tests.cpp
+  qrh3_psbt_tests.cpp
   qrh3_tests.cpp
   raii_event_tests.cpp
   random_tests.cpp
