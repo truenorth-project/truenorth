@@ -101,6 +101,11 @@ public:
 
 WalletDescriptor GenerateWalletDescriptor(const CExtPubKey& master_key, const OutputType& output_type, bool internal);
 
+/** The descriptor of a wallet's P2QRH v3 outputs: qrh3(KEY) on the path
+ *  m/89h/<coin_type>/0h/<0|1>/<index> (doc/p2qrh-v3.md, "Derivation path").
+ *  Its addresses have the type of v2's, OutputType::BECH32M_QRH. */
+WalletDescriptor GenerateQRH3WalletDescriptor(const CExtPubKey& master_key, bool internal);
+
 /** Whether a wallet may create P2QRH v3 outputs of its own. Until v3 is
  *  active, consensus does not protect them, so on mainnet a wallet waits for
  *  activation; on a test chain it never has to. See doc/p2qrh-v3.md, "No

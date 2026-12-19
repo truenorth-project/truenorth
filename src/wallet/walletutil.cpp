@@ -32,6 +32,28 @@ fs::path GetWalletDir()
     return path;
 }
 
+//! SLIP-44 coin type, as a derivation step. Mainnet uses 1867 (unassigned
+//! when chosen); test chains use 1, the SLIP-44 convention for all testnets.
+//! Deliberately not Bitcoin's 0: sharing it would derive identical keys from
+//! the same seed on both chains, so one key compromise would hit both, and an
+//! observer could match a user's TrueNorth addresses to their Bitcoin ones.
+static std::string CoinTypePath()
+{
+    return Params().IsTestChain() ? "/1h" : "/1867h";
+}
+
+WalletDescriptor GenerateQRH3WalletDescriptor(const CExtPubKey& master_key, bool internal)
+{
+    // m/89h/<coin_type>/0h/<0|1>/*: doc/p2qrh-v3.md, "Derivation path".
+    // Purpose 89h keeps these keys apart from those of v2 outputs (88h).
+    const std::string desc_str{"qrh3(" + EncodeExtPubKey(master_key) + "/89h" + CoinTypePath() + "/0h" + (internal ? "/1" : "/0") + "/*)"};
+
+    FlatSigningProvider keys;
+    std::string error;
+    std::vector<std::unique_ptr<Descriptor>> desc = Parse(desc_str, keys, error, false);
+    return WalletDescriptor(std::move(desc.at(0)), GetTime(), 0, 0, 0);
+}
+
 WalletDescriptor GenerateWalletDescriptor(const CExtPubKey& master_key, const OutputType& addr_type, bool internal)
 {
     int64_t creation_time = GetTime();
@@ -74,16 +96,7 @@ WalletDescriptor GenerateWalletDescriptor(const CExtPubKey& master_key, const Ou
     } // no default case, so the compiler can warn about missing cases
     assert(!desc_prefix.empty());
 
-    // SLIP-44 coin type. Mainnet uses 1867 (unassigned when chosen); test
-    // chains use 1, the SLIP-44 convention for all testnets. Deliberately not
-    // Bitcoin's 0: sharing it would derive identical keys from the same seed on
-    // both chains, so one key compromise would hit both, and an observer could
-    // match a user's TrueNorth addresses to their Bitcoin ones.
-    if (Params().IsTestChain()) {
-        desc_prefix += "/1h";
-    } else {
-        desc_prefix += "/1867h";
-    }
+    desc_prefix += CoinTypePath();
 
     std::string internal_path = internal ? "/1" : "/0";
     std::string desc_str = desc_prefix + "/0h" + internal_path + desc_suffix;

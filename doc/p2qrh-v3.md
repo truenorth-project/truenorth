@@ -351,10 +351,10 @@ would publish the key of the other, and would show that one wallet holds
 both.
 
 The path says where single-key outputs are found. The keys of a script tree
-or a shared output are whatever its descriptor says. TrueNorth Core does not
-create `qrh3()` descriptors by itself yet (see
+or a shared output are whatever its descriptor says. TrueNorth Core creates
+the descriptors of this path with `createwalletdescriptor` (see
 [Wallet and descriptor support](#wallet-and-descriptor-support)); a wallet
-that imports them for single-key outputs should use this path.
+that imports `qrh3()` descriptors for single-key outputs should use it too.
 
 ## Standardness / mempool policy
 
@@ -448,6 +448,13 @@ on any chain where a height is set.
   as `qrh()` (`bech32m-qrh`), so importing a pair as active makes a wallet's
   P2QRH addresses v3 addresses; new wallets create `qrh()`. Changing the
   default is a separate decision (see the decision record's open questions).
+- Moving a wallet to v3: `createwalletdescriptor "bech32m-qrh"` with the
+  option `qrh_version` set to 3 makes the receiving and change descriptors of
+  [Derivation path](#derivation-path), account 0, from the wallet's own HD
+  key, and makes them the active ones for `bech32m-qrh`. No key leaves the
+  wallet. The `qrh()` descriptors stay in it, so v2 coins remain spendable
+  and are spent together with v3 ones. On mainnet this is refused until v3
+  is active, as importing such a descriptor is.
 - A wallet refuses to import a descriptor for v3 outputs, and to pay to a v3
   address, on mainnet until v3 is active for the next block
   (see [No mainnet use before activation](#no-mainnet-use-before-activation)).
