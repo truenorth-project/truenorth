@@ -62,10 +62,11 @@ LEAF_TAPSCRIPT = 0xc0
 ZERO_ROOT = bytes(32)
 UNSPENDABLE = bytes.fromhex(H_POINT)
 
-# No derivation path is defined for v3 yet. The vectors use account 1 of the
-# P2QRH purpose, so that their keys are not those of the v2 vectors.
-EXAMPLE_PURPOSE = 88
-EXAMPLE_ACCOUNT = 1
+# The derivation path of v3 outputs (doc/p2qrh-v3.md, "Derivation path"):
+# m/89h/<coin_type>/<account>h/<0|1>/<index>. Purpose 89h keeps the keys of v3
+# outputs apart from those of v2 outputs (88h) under the same seed.
+QRH3_PURPOSE = 89
+ACCOUNT = 0
 
 
 def priv(n):
@@ -289,12 +290,12 @@ def derivation_vectors():
     master_fp = hash160(compressed_pubkey(master.priv))[:4]
     out = {
         "comment": "qrh3(KEY) commits to the no-tree root TaggedHash(\"TrueNorth/QRH/v3/NoTree\", chaincode || pubkey), "
-                   "with the chain code that the last derivation step produced with the key. No derivation path is "
-                   "defined for v3 yet: the account path here is an example.",
+                   "with the chain code that the last derivation step produced with the key. The account path is "
+                   "m/89h/<coin_type>/0h: purpose 89h, the coin types of v2, account 0.",
         "mnemonic": MNEMONIC, "passphrase": "", "seed": seed.hex(), "chains": [],
     }
     for chain in ("main", "testnet4"):
-        account_path = [EXAMPLE_PURPOSE | HARDENED, CHAINS[chain]["coin_type"] | HARDENED, EXAMPLE_ACCOUNT | HARDENED]
+        account_path = [QRH3_PURPOSE | HARDENED, CHAINS[chain]["coin_type"] | HARDENED, ACCOUNT | HARDENED]
         account = master.derive_path(account_path)
         origin = master_fp.hex() + path_str(account_path)[1:]
         entry = {
@@ -317,7 +318,7 @@ def descriptor_vectors(derivation):
     seed = bytes.fromhex(derivation["seed"])
     master = ExtKey.from_seed(seed)
     main = derivation["chains"][0]
-    account_path = [EXAMPLE_PURPOSE | HARDENED, CHAINS["main"]["coin_type"] | HARDENED, EXAMPLE_ACCOUNT | HARDENED]
+    account_path = [QRH3_PURPOSE | HARDENED, CHAINS["main"]["coin_type"] | HARDENED, ACCOUNT | HARDENED]
     account = master.derive_path(account_path)
     account_pubkey = compressed_pubkey(account.priv)[1:]
     raw_key = xonly(priv(41))

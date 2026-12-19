@@ -329,6 +329,33 @@ since `script_root` is 32 bytes either way: this is a wallet rule. Co-signers
 of a shared output check the root by recomputing it, as they check the rest
 of the commitment, so no participant can hide a script tree.
 
+### Derivation path
+
+A wallet derives the keys of its v3 outputs at
+
+```
+m/89h/<coin_type>/<account>h/<change>/<index>
+```
+
+`<coin_type>` is the one v2 uses, `1867h` on mainnet and `1h` on test chains.
+`<change>` is `0` for receiving and `1` for change, as in BIP-44, 84 and 86.
+The outputs are `qrh3(KEY)` with the no-tree root above, so the descriptors
+of mainnet account 0 are `qrh3([<fingerprint>/89h/1867h/0h]<xpub>/0/*)` and
+the same with `/1/*`. The recovery words and this path are then enough to
+find a wallet's v3 outputs, with nothing else to keep.
+
+Purpose `89h` is TrueNorth-specific and not registered as a BIP, like v2's
+`88h` ([`doc/p2qrh.md`](p2qrh.md)). It is a purpose of its own so that the
+same words never give one key to a v2 output and a v3 output: spending either
+would publish the key of the other, and would show that one wallet holds
+both.
+
+The path says where single-key outputs are found. The keys of a script tree
+or a shared output are whatever its descriptor says. TrueNorth Core does not
+create `qrh3()` descriptors by itself yet (see
+[Wallet and descriptor support](#wallet-and-descriptor-support)); a wallet
+that imports them for single-key outputs should use this path.
+
 ## Standardness / mempool policy
 
 Policy refuses, until a soft fork gives them a meaning:
@@ -445,8 +472,8 @@ v3 needs to match, in the format of the v2 vectors
   control block of every leaf;
 - BIP32 derivation from the standard BIP39 test mnemonic, for mainnet and
   testnet4: `qrh3()` descriptors, and for the first receive and change keys
-  the chain code, no-tree root, commitment and address. No derivation path is
-  defined for v3 yet, and the vectors' account path is an example;
+  the chain code, no-tree root, commitment and address, on the path of
+  [Derivation path](#derivation-path) with account 0;
 - the other descriptor forms: a raw key, an extended key used as it is, a
   ranged script tree and `rawqrh3()`;
 - signed key-path spends, one with `SIGHASH_DEFAULT` and one with every
