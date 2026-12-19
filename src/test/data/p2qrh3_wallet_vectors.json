@@ -334,7 +334,7 @@
         }
     ],
     "derivation": {
-        "comment": "qrh3(KEY) commits to the no-tree root TaggedHash(\"TrueNorth/QRH/v3/NoTree\", chaincode || pubkey), with the chain code that the last derivation step produced with the key. No derivation path is defined for v3 yet: the account path here is an example.",
+        "comment": "qrh3(KEY) commits to the no-tree root TaggedHash(\"TrueNorth/QRH/v3/NoTree\", chaincode || pubkey), with the chain code that the last derivation step produced with the key. The account path is m/89h/<coin_type>/0h: purpose 89h, the coin types of v2, account 0.",
         "mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
         "passphrase": "",
         "seed": "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc19a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4",
@@ -342,118 +342,118 @@
             {
                 "chain": "main",
                 "rootXprv": "Tprv127AUUZj4XJtsAw26pAaqNoWbWDHJWVBMeSbPJEWPMuuuWkJZLcDsSAwv6QsLXzQvQUMY3a2hZJmR5wh7k6i2Ly44kY4VrKifnVqb6CmLaAj",
-                "accountPath": "m/88h/1867h/1h",
-                "accountXprv": "Tprv12E4J5hGPTgN4D2wGqbmWZykdv4zpEciCdnPYPvaQXJUazwF1Ma48gL2aoDJe878oFZBknu1PpZyof7WmGPnPDNmGyEopjjrY9mQmM9GSzWB",
-                "accountXpub": "Tpub17TMCZfpgDJ6MqdA86xJimEkSQkrD7qA4UtEDstGX76dcirMM9vxpZQbpmgo3KDV954Lv8qpYypnRmUjetjaFfhGRadTQkJnUEEBYLk5Ry7h",
-                "receiveDescriptor": "qrh3([73c5da0a/88h/1867h/1h]Tpub17TMCZfpgDJ6MqdA86xJimEkSQkrD7qA4UtEDstGX76dcirMM9vxpZQbpmgo3KDV954Lv8qpYypnRmUjetjaFfhGRadTQkJnUEEBYLk5Ry7h/0/*)#keea2ue2",
-                "changeDescriptor": "qrh3([73c5da0a/88h/1867h/1h]Tpub17TMCZfpgDJ6MqdA86xJimEkSQkrD7qA4UtEDstGX76dcirMM9vxpZQbpmgo3KDV954Lv8qpYypnRmUjetjaFfhGRadTQkJnUEEBYLk5Ry7h/1/*)#8duuhffj",
+                "accountPath": "m/89h/1867h/0h",
+                "accountXprv": "Tprv12CtuNP9aeVBApxGowRidFTKzc5ntBpMfnPEnLj1rLoJ6kBABFpjzP83XxQAaNJ9qB7jABd9safX8sC4EgHgQRWrQ1HVV6YaELrLR9XWg3ho",
+                "accountXpub": "Tpub17SBorMhsQ6uUTYVfCnFqSiKo6meH52oXdV5TpghxvbT8U6GX4BegGCcmvqDF43F2StqF5ACfFjR4wZuLawwZu6UL18ik4LnwFtMgqZvVTat",
+                "receiveDescriptor": "qrh3([73c5da0a/89h/1867h/0h]Tpub17SBorMhsQ6uUTYVfCnFqSiKo6meH52oXdV5TpghxvbT8U6GX4BegGCcmvqDF43F2StqF5ACfFjR4wZuLawwZu6UL18ik4LnwFtMgqZvVTat/0/*)#ruhznaet",
+                "changeDescriptor": "qrh3([73c5da0a/89h/1867h/0h]Tpub17SBorMhsQ6uUTYVfCnFqSiKo6meH52oXdV5TpghxvbT8U6GX4BegGCcmvqDF43F2StqF5ACfFjR4wZuLawwZu6UL18ik4LnwFtMgqZvVTat/1/*)#jgjrwgfn",
                 "keys": [
                     {
-                        "path": "m/88h/1867h/1h/0/0",
-                        "privkey": "bba25babd0405f1d88c780ddb1686bdbabd50dffea174f8e33f4bdbbc80e3fa1",
-                        "xonlyPubkey": "2221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d",
+                        "path": "m/89h/1867h/0h/0/0",
+                        "privkey": "e976731b77623031931abccf784fe8424388224d60276e2e748c5854df939d30",
+                        "xonlyPubkey": "bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486",
                         "fullPubkeyHasOddY": false,
-                        "chaincode": "3b4c3f8b8d5aa996df6383e8e8b103b10a9ff9b1d15a87a0ee3101d7379fe816",
-                        "noTreeRoot": "b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e2",
-                        "keyHash": "a0057e3aefd7106c9de3902c0e2150c7e2e1ce027d91912002d8ad6c3415113e",
-                        "commitment": "07e8e8bf953dd3e17a06a297b7ccd94f06a08b71932070da10c976b5ed04ebb3",
-                        "scriptPubKey": "532007e8e8bf953dd3e17a06a297b7ccd94f06a08b71932070da10c976b5ed04ebb3",
-                        "address": "north1rql5w30u48hf7z7sx52tm0nxefur2pzm3jvs8pksse9mttmgyaweseexzp0"
+                        "chaincode": "6a90ab2f5bed1c04bff3e51d57a2ed7b53d6aaf4314551da6192fb0db4a5d3e7",
+                        "noTreeRoot": "0c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95",
+                        "keyHash": "53cf6c66db9795543c8ac0acbd3078314aa8924e31380214451c7ce0811cf55b",
+                        "commitment": "f8441d2aba824cfb1befc861791579f080298758d0d627b4dccc5f3c7230e0a1",
+                        "scriptPubKey": "5320f8441d2aba824cfb1befc861791579f080298758d0d627b4dccc5f3c7230e0a1",
+                        "address": "north1rlpzp6246sfx0kxl0epshj9te7zqznp6c6rtz0dxue30ncu3suzss5lc7u5"
                     },
                     {
-                        "path": "m/88h/1867h/1h/0/1",
-                        "privkey": "65fd9661c182a21fd7e8dd534a01a55c95f41045b08813324bb16044a8247caf",
-                        "xonlyPubkey": "48923e9dda96a87ab6ecf643095fdfe223a4a486fc9bb4d2c5dd15bfd9c69da8",
-                        "fullPubkeyHasOddY": true,
-                        "chaincode": "7e82bdebe34e1d3b6faa3014ad6931b3c599faf0447a5b254ee26d43ee3ebd93",
-                        "noTreeRoot": "e1dfbbcad46a3e52c6e361f63f80abb36ec514a428f10aa4640606bb93033d2d",
-                        "keyHash": "aed1a3415d78bbd8eb11b6b8a7a4961ba6bfc3924ea3fec275a741d5497fde37",
-                        "commitment": "0b71bcbe1a01c6e69e7597f3539a75e5c2039c7724dfef9519ff769147eb3245",
-                        "scriptPubKey": "53200b71bcbe1a01c6e69e7597f3539a75e5c2039c7724dfef9519ff769147eb3245",
-                        "address": "north1rpdcme0s6q8rwd8n4jle48xn4uhpq88rhyn07l9gelamfz3ltxfzs45rsk0"
+                        "path": "m/89h/1867h/0h/0/1",
+                        "privkey": "67b61f2c87092a8c6f3f9857a43ef58b4f68cf797d453be9d4507aca6c8916f3",
+                        "xonlyPubkey": "8da89adb3993809115af09d7f8c0b7914fbd57eb4b57674b542b58517496c5e7",
+                        "fullPubkeyHasOddY": false,
+                        "chaincode": "a6b23488b4384358cef362d1e124f4ecc9453b636652dfcf9308ca7faf1206f1",
+                        "noTreeRoot": "40867b13ddf6122807057126d60822eec6826ad34e438e0bdae2d33759615dc3",
+                        "keyHash": "2d29792864d538ae6d0e5e1d2f26dc5fd77b904b07b7230786eebf57580c1710",
+                        "commitment": "3410c67c94a479bc0dd8862782d12433a0209168dc4875daf56a8136bf5ae0fe",
+                        "scriptPubKey": "53203410c67c94a479bc0dd8862782d12433a0209168dc4875daf56a8136bf5ae0fe",
+                        "address": "north1rxsgvvly553umcrwcscnc95fyxwszpytgm3y8tkh4d2qnd066urlqwn3w6s"
                     },
                     {
-                        "path": "m/88h/1867h/1h/0/2",
-                        "privkey": "e98cf0a73e9ee4e14824b24d3f97a94fdb3fbe1748a23c20b130594479eda6d1",
-                        "xonlyPubkey": "b94e729e3c3adc170ce219c5cd74e88f03caa1f8f6007ed6a2baa6fa576fd77e",
-                        "fullPubkeyHasOddY": true,
-                        "chaincode": "83815e9f3ca15a5e8c3fd88d3f1cce3eb30c0777d45e89156070645bd7452ee9",
-                        "noTreeRoot": "45af5b68f3513164fc724681348d332a3d2bfb528579c8a54111b94776f49ee5",
-                        "keyHash": "b62563d841618b35407ca2bd2e97ae8caaa1aef78420a95ae2dad560f4db49e5",
-                        "commitment": "85ac4422272f20b3dbd61ff328e78f61c3150ac6f534ea4a6c13b18426f82918",
-                        "scriptPubKey": "532085ac4422272f20b3dbd61ff328e78f61c3150ac6f534ea4a6c13b18426f82918",
-                        "address": "north1rskkygg389ust8k7krlej3eu0v8p32zkx756w5jnvzwccgfhc9yvq3g2h4k"
+                        "path": "m/89h/1867h/0h/0/2",
+                        "privkey": "4c952fa5618df1537e0133a6938ba1c48091c505624dce638f7cc3b6a964576a",
+                        "xonlyPubkey": "8ba3ec3127dd4baeb23709768e3cf89fc597085c3f296811345ff03cd4c534e0",
+                        "fullPubkeyHasOddY": false,
+                        "chaincode": "d29ea9b6ff3f1ae3dc99b2545d4598e6068b5f3ccd7c3007c1663872ca247460",
+                        "noTreeRoot": "880070e7cadc72448a2a0921968fda698ebd9b8a433cf345b46b0919bcc7f905",
+                        "keyHash": "54834a2cdad897d616d10b7723e897f604d060945b1961d0b329980ba629fd47",
+                        "commitment": "3becfed808b385445271346efb948333e5c1f90382f02cf98d43bd90758e454d",
+                        "scriptPubKey": "53203becfed808b385445271346efb948333e5c1f90382f02cf98d43bd90758e454d",
+                        "address": "north1r80k0akqgkwz5g5n3x3h0h9yrx0jur7grstcze7vdgw7eqavwg4xsd5chqm"
                     },
                     {
-                        "path": "m/88h/1867h/1h/1/0",
-                        "privkey": "4d397f5caee830124439429953dcf00a375e079dfe81f10299ea5c74f6104c02",
-                        "xonlyPubkey": "719ee981df990c95d564636b4bf2ebe366c92c7181f777b5a48c94b0d6766ad9",
-                        "fullPubkeyHasOddY": true,
-                        "chaincode": "8dd4bde0ba2337152c82b1b57e03a91ba2647a9e7fd7c5f01e33064834070bc5",
-                        "noTreeRoot": "196522a1659d376bd017a949f23fab7e4de4abb1bbcc89633a39682422b7ac6e",
-                        "keyHash": "146db12505ed259800755217b111c93005f13d8a37b417b3b6fc9e9146b9680a",
-                        "commitment": "c60e8dd76a1f3dc319b92b1ee5420106934132a84769a9bcb273682fcc45185f",
-                        "scriptPubKey": "5320c60e8dd76a1f3dc319b92b1ee5420106934132a84769a9bcb273682fcc45185f",
-                        "address": "north1rcc8gm4m2ru7uxxde9v0w2sspq6f5zv4gga56n09jwd5zlnz9rp0s7xp4nw"
+                        "path": "m/89h/1867h/0h/1/0",
+                        "privkey": "76987402eefe55f65018b4960cc092b631313086852b9eeb11185b46d802eec2",
+                        "xonlyPubkey": "a4c620f34653c118bf7d2d390ad1cfd5b75be4f46fa1d305278dcd6122bb89aa",
+                        "fullPubkeyHasOddY": false,
+                        "chaincode": "44a4951a0821da9c0aba3c6a1f3c5c734ed7818a085c13b87d05a420bc71558d",
+                        "noTreeRoot": "52bad1e42d5151e7bd6fe2574369e1b0d901e08e688c80fbce74d56dcc667772",
+                        "keyHash": "e6bfd8fd60570abc9bdf962e89e9f956d670f9d3edb82bfd37b018295b91be01",
+                        "commitment": "8cac798568b64d3303fd75bb622b609c3733eca77af22745c239222247c7ef14",
+                        "scriptPubKey": "53208cac798568b64d3303fd75bb622b609c3733eca77af22745c239222247c7ef14",
+                        "address": "north1r3jk8nptgkexnxqlawkaky2mqnsmn8m980tezw3wz8y3zy378au2q3s4epp"
                     }
                 ]
             },
             {
                 "chain": "testnet4",
                 "rootXprv": "tpruqxHasNhunKceJ7dhtuR7aEdUx3owCxYZZbEUWYbMS1ZRJU7ocg5yY97Q9K3ctZ2txQrYBzVd6YvbKa9qYLTT4X6LPmEDan8VG52LDRoxphh",
-                "accountPath": "m/88h/1h/1h",
-                "accountXprv": "tprur4mGpfXBh13wT9WiJ3WBW8qbqdQR1YiC7oP9xSKLWi6ysVV5dNqrBZGkCHc7XZwsuD5vgmfwJcDwtfWCvsx7c3fzVssmvTinY6dVnVkNWy7",
-                "accountXpub": "tpuavbTJy5ZRqNjcLcYWBhAmuYViQevMAsu6h6ywExMdvyuNhyjrFmfSN3tcNRrR83xkgKcHZLdrgXtaSd3GTaH5aCJFdtouGWgg1B3Mk2ppii1",
-                "receiveDescriptor": "qrh3([73c5da0a/88h/1h/1h]tpuavbTJy5ZRqNjcLcYWBhAmuYViQevMAsu6h6ywExMdvyuNhyjrFmfSN3tcNRrR83xkgKcHZLdrgXtaSd3GTaH5aCJFdtouGWgg1B3Mk2ppii1/0/*)#pyns5w0t",
-                "changeDescriptor": "qrh3([73c5da0a/88h/1h/1h]tpuavbTJy5ZRqNjcLcYWBhAmuYViQevMAsu6h6ywExMdvyuNhyjrFmfSN3tcNRrR83xkgKcHZLdrgXtaSd3GTaH5aCJFdtouGWgg1B3Mk2ppii1/1/*)#ssk3fmln",
+                "accountPath": "m/89h/1h/0h",
+                "accountXprv": "tprur5DWKm2GEfbbMSQ2fDK4soeH52SPahgwRQn9RvygcrYEu8q3TU844qaZZfWGLC7nKVJNiuaDdxYpgn7V3vq16FL5PGnbKeUdfSZUTk15fFK",
+                "accountXpub": "tpuavbuYUB4WP3HGEuRpYryfHDJPe3xKk2sqziNviT1z38Ldjd5p5rweFLCRjmMZMLoJi1j2TVuJmEQf4jQ53H74u1cmwWKa1WqtJT2w8jaGbzA",
+                "receiveDescriptor": "qrh3([73c5da0a/89h/1h/0h]tpuavbuYUB4WP3HGEuRpYryfHDJPe3xKk2sqziNviT1z38Ldjd5p5rweFLCRjmMZMLoJi1j2TVuJmEQf4jQ53H74u1cmwWKa1WqtJT2w8jaGbzA/0/*)#twr5vaea",
+                "changeDescriptor": "qrh3([73c5da0a/89h/1h/0h]tpuavbuYUB4WP3HGEuRpYryfHDJPe3xKk2sqziNviT1z38Ldjd5p5rweFLCRjmMZMLoJi1j2TVuJmEQf4jQ53H74u1cmwWKa1WqtJT2w8jaGbzA/1/*)#66x43gf9",
                 "keys": [
                     {
-                        "path": "m/88h/1h/1h/0/0",
-                        "privkey": "17b9fed34256487796108aa89ac4828dc94c42373889df5b3dca83776414a436",
-                        "xonlyPubkey": "92e6dfcce7ce7848708a0bc0d7fda20c7dd18dd5e1b6729c492bda09b7ca42d5",
-                        "fullPubkeyHasOddY": false,
-                        "chaincode": "ad015819ddebcec85832aef179fc0318956f024fdfc4539692b8ac30385a9bfe",
-                        "noTreeRoot": "e19fd429983ae56d0dcfbfa23c0d517f07540315c1f027cc89544c88d3e89199",
-                        "keyHash": "af07d4fe951b82ae022c5a705d18cc326b8f26f63b1af73c0d9da8e415f8f9d2",
-                        "commitment": "525dbc5a899525c90c75f3ee93aaf74e141bcdede5ab42a42c98baeaf724684c",
-                        "scriptPubKey": "5320525dbc5a899525c90c75f3ee93aaf74e141bcdede5ab42a42c98baeaf724684c",
-                        "address": "tnorth41r2fwmck5fj5jujrr470hf82hhfc2phn0duk459fpvnzaw4aeydpxqpzyeqd"
-                    },
-                    {
-                        "path": "m/88h/1h/1h/0/1",
-                        "privkey": "8c54e71f2cce183c5750c67d04ea3b54392e0746624120dcfed5371d2bc0af0d",
-                        "xonlyPubkey": "b600842f97128c61fbb59795b95b8eeec88929998cd59ccbab730bf74f8fe590",
+                        "path": "m/89h/1h/0h/0/0",
+                        "privkey": "f9caa10ee38764be94b43fb2de8460e33333a334fce25cb36b830a7621cf5b68",
+                        "xonlyPubkey": "f23715e6107fc4efc63ff166bb5eac428fb0a0ba7b46c7103df5d3a6df9e5de8",
                         "fullPubkeyHasOddY": true,
-                        "chaincode": "c3c00781135fa3279ad33ba162bdd4e68015aa12a0856b5c727993361846ea8e",
-                        "noTreeRoot": "7fc21b919236a4bec620f79b53ec39f67646b1c5296b91816a16590be77c89c8",
-                        "keyHash": "335cac3bb201f0704b9503dfe0c02dcfa68329026ca31a9761b051ba88da8217",
-                        "commitment": "2109b74ed89ea2684c061a43ac9fc5d93575b79bb7ac259accdef8da1464a1f2",
-                        "scriptPubKey": "53202109b74ed89ea2684c061a43ac9fc5d93575b79bb7ac259accdef8da1464a1f2",
-                        "address": "tnorth41ryyymwnkcn63xsnqxrfp6e879my6htdumk7kztxkvmmud59ry58eq7ksp95"
+                        "chaincode": "77b859a2258f82c38f714463a6a4269ba5b9d431b8860168842e849671205ebd",
+                        "noTreeRoot": "98ea8c3fc25c968df8e4669cb801e7a9c9feca80b5ed5d00f3ab00b2d8810f71",
+                        "keyHash": "94283b84079a7c34195f68f29728ab7685ded1a8edd660dccfe8afc1b4ad808d",
+                        "commitment": "6661210a6c5bd3ae7d4760e55cb3ecb02ecfa999489e4fdd967a945f3bfb4e55",
+                        "scriptPubKey": "53206661210a6c5bd3ae7d4760e55cb3ecb02ecfa999489e4fdd967a945f3bfb4e55",
+                        "address": "tnorth41rvesjzznvt0f6ul28vrj4evlvkqhvl2vefz0ylhvk02297wlmfe2shmfzs4"
                     },
                     {
-                        "path": "m/88h/1h/1h/0/2",
-                        "privkey": "cedeea364663a0313c6b8c67f6beb8d9e627ffc37a00e51ca5da0086878fb8fe",
-                        "xonlyPubkey": "3f56d659fcb7216c4eb70f08ebf840411d7a55f5583d81f298f3d559dad9bccd",
+                        "path": "m/89h/1h/0h/0/1",
+                        "privkey": "920311fb1a7217e4128bc9fb33c125452f8a210d08106f54aa77809f44ce7e89",
+                        "xonlyPubkey": "e79467953d0dfd9dc594453a837c61319f5aed3f61003b6b1f94f6e5170817e7",
                         "fullPubkeyHasOddY": false,
-                        "chaincode": "f174d52713867d9e6a09499ee4768c0fd00d43233d9f0e39218af60506b2712a",
-                        "noTreeRoot": "c5d3d63d0e10d3a6529abf71850c94606bab9cdd3813c578ae46435b8b9ff08a",
-                        "keyHash": "569e74016c2e1f76ebab565f845f7646ddd73c5f4e4aab25460b62372429b204",
-                        "commitment": "de9e65064c58bb934c9a8b4afffb1292c0a39a42ad590762b75fe3efe77bd605",
-                        "scriptPubKey": "5320de9e65064c58bb934c9a8b4afffb1292c0a39a42ad590762b75fe3efe77bd605",
-                        "address": "tnorth41rm60x2pjvtzaexny63d90l7cjjtq28xjz44vswc4htl37lemm6czs2q2mcu"
+                        "chaincode": "ce4cc97604704e2cd0a78fbb87fed6870373b1a8f344beb587170fd35b2380e5",
+                        "noTreeRoot": "45301fd85519dd32ecb3012311ad5dbb71ebf4900df484ddc0d2922908e4b586",
+                        "keyHash": "8abd11833f4d4f6f8d026a65a705e7952edfe8e059e76451e1546a45dd5610c0",
+                        "commitment": "3d3835c1a27cfcf85bb0f01f9541683d06837972f86ec9e8cf645c97d6cf1a9f",
+                        "scriptPubKey": "53203d3835c1a27cfcf85bb0f01f9541683d06837972f86ec9e8cf645c97d6cf1a9f",
+                        "address": "tnorth41r85urtsdz0n70skas7q0e2stg85rgx7tjlphvn6x0v3wf04k0r20sn3pwz4"
                     },
                     {
-                        "path": "m/88h/1h/1h/1/0",
-                        "privkey": "20dfdc499008ed3458cf0dc853e895727e7153935d44d68264ab88db6013764b",
-                        "xonlyPubkey": "34ebec9c9b3baeb29285fc65d145ceafb3efd32aef5bf7ad20a7e1ef07c3cafb",
+                        "path": "m/89h/1h/0h/0/2",
+                        "privkey": "c958368ca72ef8872402607be266f66cf532a6bf1266bf530dd91933aaf98190",
+                        "xonlyPubkey": "31286e36111b997fc720caaeb35430cf92f5d50c8bd2b59e478ac0490ab45667",
+                        "fullPubkeyHasOddY": false,
+                        "chaincode": "94d8416edfc1fff56ae8bc80d3b7b3f0d76d54d3d198e76e4bdc94418a4106ca",
+                        "noTreeRoot": "f7d3738f7b5cb78322217b7838cf5e00162862d00effd186287bde6ea169ef54",
+                        "keyHash": "6206c6e4fff1d19aab7c95b16efed65ffb00a9fc4656b8f5df2c8c88719c6984",
+                        "commitment": "6d738a3cff9effb1cee2c7199d6ddc06a0da5d30088407d8ed91c5628cc1d65b",
+                        "scriptPubKey": "53206d738a3cff9effb1cee2c7199d6ddc06a0da5d30088407d8ed91c5628cc1d65b",
+                        "address": "tnorth41rd4ec508lnmlmrnhzcuve6mwuq6sd5hfspzzq0k8dj8zk9rxp6eds2lheuy"
+                    },
+                    {
+                        "path": "m/89h/1h/0h/1/0",
+                        "privkey": "94ed39ac9ff7532c496ff0854e33af26f8b5b35693e55dbb579772daaba21fe2",
+                        "xonlyPubkey": "9734eea3ecb876191e89754fee9f064e5c51791f0595f2d37a16fd475506258a",
                         "fullPubkeyHasOddY": true,
-                        "chaincode": "893c3687b516709b974828eab07939c5e4063c24464d47caadaba49de3818fce",
-                        "noTreeRoot": "4889724ee1a355302b2ef82332d099550d8355db8551367569b99acee62e6a35",
-                        "keyHash": "915d0a127b72383405742f8572c3c095566173361732438bcbb42780ea72c3ce",
-                        "commitment": "71efd0dff7582d0f253b2a94c4d1ae96d134f04cd83b0aa8b2b18b481e4feb1d",
-                        "scriptPubKey": "532071efd0dff7582d0f253b2a94c4d1ae96d134f04cd83b0aa8b2b18b481e4feb1d",
-                        "address": "tnorth41rw8haphlhtqks7ffm922vf5dwjmgnfuzvmqas429jkx95s8j0avwsqta5m4"
+                        "chaincode": "c9397f924976a55530d0809b799dcc44973f7751b6132078fc128a2f2d842e88",
+                        "noTreeRoot": "50aa9074adda26de4499d8d9686136c32fd22b241d7f9b4e909cbe48e72bd5b8",
+                        "keyHash": "34d3d43d58bedc75d1d0dfa28035291901be1baaba5e47a35b88e7f3ff443213",
+                        "commitment": "30e1c837381299b719488e7b78424b764eb2e958492efa966b4ab2043bf3313a",
+                        "scriptPubKey": "532030e1c837381299b719488e7b78424b764eb2e958492efa966b4ab2043bf3313a",
+                        "address": "tnorth41rxrsusdecz2vmwx2g3eahssjtwe8t962cfyh049ntf2eqgwlnxyaq24mewv"
                     }
                 ]
             }
@@ -470,11 +470,11 @@
         },
         {
             "comment": "an extended key used as it is: the no-tree root uses its own chain code",
-            "descriptor": "qrh3(Tpub17TMCZfpgDJ6MqdA86xJimEkSQkrD7qA4UtEDstGX76dcirMM9vxpZQbpmgo3KDV954Lv8qpYypnRmUjetjaFfhGRadTQkJnUEEBYLk5Ry7h)#msdm7zwf",
+            "descriptor": "qrh3(Tpub17SBorMhsQ6uUTYVfCnFqSiKo6meH52oXdV5TpghxvbT8U6GX4BegGCcmvqDF43F2StqF5ACfFjR4wZuLawwZu6UL18ik4LnwFtMgqZvVTat)#xv3vqa6j",
             "index": 0,
-            "scriptRoot": "eb0a5bd880b092c3e5f303342cce533af46294d36d0c1cc07b04ad6736287b00",
-            "scriptPubKey": "5320b6afb682988bf51ccb8e8d4a7bdcf964eebd561f80d7a8b14886e5c14e4f3b0c",
-            "address": "north1rk6hmdq5c3063ejuw3498hh8evnht64slsrt63v2gsmjuznj08vxq2vd5aa"
+            "scriptRoot": "ab49f51b6259ad635e4ab6518f9e641b095db2abdf30b24dab4224281c0f27ba",
+            "scriptPubKey": "53200fb9966ce2dc732ba6509af6c89c5bef25844b955ccf775f31b9d365cbbc975f",
+            "address": "north1rp7uevm8zm3ejhfjsntmv38zmaujcgju4tn8hwhe3h8fktjauja0sjnexnk"
         },
         {
             "comment": "rawqrh3(KEY,ROOT) commits to the script root as given, in the byte order of the opening",
@@ -486,66 +486,66 @@
         },
         {
             "comment": "a ranged tree of two pk() leaves under the unspendable key H, at index 0: with a tree, the script root is the tree's, whatever chain codes the keys have",
-            "descriptor": "qrh3(50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0,{pk(Tpub17TMCZfpgDJ6MqdA86xJimEkSQkrD7qA4UtEDstGX76dcirMM9vxpZQbpmgo3KDV954Lv8qpYypnRmUjetjaFfhGRadTQkJnUEEBYLk5Ry7h/2/*),pk(Tpub17TMCZfpgDJ6MqdA86xJimEkSQkrD7qA4UtEDstGX76dcirMM9vxpZQbpmgo3KDV954Lv8qpYypnRmUjetjaFfhGRadTQkJnUEEBYLk5Ry7h/3/*)})#3xsmxpqp",
+            "descriptor": "qrh3(50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0,{pk(Tpub17SBorMhsQ6uUTYVfCnFqSiKo6meH52oXdV5TpghxvbT8U6GX4BegGCcmvqDF43F2StqF5ACfFjR4wZuLawwZu6UL18ik4LnwFtMgqZvVTat/2/*),pk(Tpub17SBorMhsQ6uUTYVfCnFqSiKo6meH52oXdV5TpghxvbT8U6GX4BegGCcmvqDF43F2StqF5ACfFjR4wZuLawwZu6UL18ik4LnwFtMgqZvVTat/3/*)})#45fy9770",
             "index": 0,
-            "scriptRoot": "1011ec46ac7cb2cdda68e0d6cc52587a1f8c1014f9dd8d2ca71c5f0a7cb21b27",
-            "scriptPubKey": "53207613c683c63c0253b9da96f7c2cd619e06ec2945b16ff84e85c2544cf2b66282",
-            "address": "north1rwcfudq7x8sp98ww6jmmu9ntpncrwc229k9hlsn59cf2yeu4kv2pqs53fts"
+            "scriptRoot": "262b56ac273ec480e28b74494bf91372e7efa37057c5cd51943f782a01c4a908",
+            "scriptPubKey": "5320d77e83749b19cc737ae90ccd1f9d8c54431532d9bc86a3d53fb103eb5ac93775",
+            "address": "north1r6algxaymr8x8x7hfpnx3l8vv23p32vkehjr284flkyp7kkkfxa6sg4f765"
         },
         {
             "comment": "a ranged tree of two pk() leaves under the unspendable key H, at index 1: with a tree, the script root is the tree's, whatever chain codes the keys have",
-            "descriptor": "qrh3(50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0,{pk(Tpub17TMCZfpgDJ6MqdA86xJimEkSQkrD7qA4UtEDstGX76dcirMM9vxpZQbpmgo3KDV954Lv8qpYypnRmUjetjaFfhGRadTQkJnUEEBYLk5Ry7h/2/*),pk(Tpub17TMCZfpgDJ6MqdA86xJimEkSQkrD7qA4UtEDstGX76dcirMM9vxpZQbpmgo3KDV954Lv8qpYypnRmUjetjaFfhGRadTQkJnUEEBYLk5Ry7h/3/*)})#3xsmxpqp",
+            "descriptor": "qrh3(50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0,{pk(Tpub17SBorMhsQ6uUTYVfCnFqSiKo6meH52oXdV5TpghxvbT8U6GX4BegGCcmvqDF43F2StqF5ACfFjR4wZuLawwZu6UL18ik4LnwFtMgqZvVTat/2/*),pk(Tpub17SBorMhsQ6uUTYVfCnFqSiKo6meH52oXdV5TpghxvbT8U6GX4BegGCcmvqDF43F2StqF5ACfFjR4wZuLawwZu6UL18ik4LnwFtMgqZvVTat/3/*)})#45fy9770",
             "index": 1,
-            "scriptRoot": "0adaca844ee67efeb554853cdffdb30d2430736d1f763efa91b2f1e639884526",
-            "scriptPubKey": "5320c5cf702ae59103d8c65a563bf414305467727ab02b1e1563045766610ec56bfb",
-            "address": "north1rch8hq2h9jypa33j62calg9ps23nhy74s9v0p2ccy2anxzrk9d0asn6f83h"
+            "scriptRoot": "ba7a54973fadbcb3f382ff755006d80f3435dae60a1575fd0d4613bd86ee5a34",
+            "scriptPubKey": "53204020752ecb8d93806c4e394aa85fee9c55e1380236b1daa50cd5e74d330c7ac1",
+            "address": "north1rgqs82tkt3kfcqmzw8992shlwn327zwqzx6ca4fgv6hn56vcv0tqs6xzykk"
         }
     ],
     "keyPathSpending": [
         {
-            "comment": "one P2QRH v3 input (m/88h/1867h/1h/0/0) paying a P2WPKH address with P2QRH v3 change (m/88h/1867h/1h/1/0); SIGHASH_DEFAULT",
+            "comment": "one P2QRH v3 input (m/89h/1867h/0h/0/0) paying a P2WPKH address with P2QRH v3 change (m/89h/1867h/0h/1/0); SIGHASH_DEFAULT",
             "given": {
-                "rawUnsignedTx": "020000000191a2b3c4d5e6f78091a2b3c4d5e6f708192a3b4c5d6e7f08192a3c4b4e6d2f9a0100000000fdffffff0200ca9a3b000000001600145dedfbf9ea599dd4e3ca6a80b333c472fd0b3f69f0006bee00000000225320c60e8dd76a1f3dc319b92b1ee5420106934132a84769a9bcb273682fcc45185f00000000",
+                "rawUnsignedTx": "020000000191a2b3c4d5e6f78091a2b3c4d5e6f708192a3b4c5d6e7f08192a3c4b4e6d2f9a0100000000fdffffff0200ca9a3b000000001600145dedfbf9ea599dd4e3ca6a80b333c472fd0b3f69f0006bee000000002253208cac798568b64d3303fd75bb622b609c3733eca77af22745c239222247c7ef1400000000",
                 "utxosSpent": [
                     {
-                        "scriptPubKey": "532007e8e8bf953dd3e17a06a297b7ccd94f06a08b71932070da10c976b5ed04ebb3",
+                        "scriptPubKey": "5320f8441d2aba824cfb1befc861791579f080298758d0d627b4dccc5f3c7230e0a1",
                         "amount": 5000000000
                     }
                 ]
             },
             "intermediary": {
                 "hashAmounts": "109ea20fec36832932436dde698b1f46047996ce695952cabff8225b535fc0dd",
-                "hashOutputs": "2417a3dda8abc97b1243c1a2e75e928d70e7fb7db9e90af898cea952018b789b",
+                "hashOutputs": "6731c9c3583bb3960c2eef9930ba4864875b511aaaf6f67170e5efe4f1d0798b",
                 "hashPrevouts": "aecc8256a0e8f586306a0cca9d233b6e33f0b07986f74f145078b1ebc75b8dfc",
-                "hashScriptPubkeys": "3bed0667f98c66090f45ee17fc291792c009f1c42dd8a5da177a8560eb475f93",
+                "hashScriptPubkeys": "75caae91c74c0c3bb55e19f612942e4f55d2088386d51dfbd20c09db0884f379",
                 "hashSequences": "23e9829bfb4e23fbd3c4848baa035af15d73bcb83e510f7f097f90a21a4280d2"
             },
             "inputSpending": [
                 {
                     "given": {
                         "txinIndex": 0,
-                        "privkey": "bba25babd0405f1d88c780ddb1686bdbabd50dffea174f8e33f4bdbbc80e3fa1",
-                        "scriptRoot": "b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e2",
+                        "privkey": "e976731b77623031931abccf784fe8424388224d60276e2e748c5854df939d30",
+                        "scriptRoot": "0c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95",
                         "hashType": 0
                     },
                     "intermediary": {
-                        "xonlyPubkey": "2221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d",
-                        "keyHash": "a0057e3aefd7106c9de3902c0e2150c7e2e1ce027d91912002d8ad6c3415113e",
-                        "sigMsg": "00000200000000000000aecc8256a0e8f586306a0cca9d233b6e33f0b07986f74f145078b1ebc75b8dfc109ea20fec36832932436dde698b1f46047996ce695952cabff8225b535fc0dd3bed0667f98c66090f45ee17fc291792c009f1c42dd8a5da177a8560eb475f9323e9829bfb4e23fbd3c4848baa035af15d73bcb83e510f7f097f90a21a4280d22417a3dda8abc97b1243c1a2e75e928d70e7fb7db9e90af898cea952018b789b0000000000",
-                        "sigHash": "81f1d88a2703088e3a446360fe5835a6fc967cd04bb8423682aafd184f7b760f"
+                        "xonlyPubkey": "bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486",
+                        "keyHash": "53cf6c66db9795543c8ac0acbd3078314aa8924e31380214451c7ce0811cf55b",
+                        "sigMsg": "00000200000000000000aecc8256a0e8f586306a0cca9d233b6e33f0b07986f74f145078b1ebc75b8dfc109ea20fec36832932436dde698b1f46047996ce695952cabff8225b535fc0dd75caae91c74c0c3bb55e19f612942e4f55d2088386d51dfbd20c09db0884f37923e9829bfb4e23fbd3c4848baa035af15d73bcb83e510f7f097f90a21a4280d26731c9c3583bb3960c2eef9930ba4864875b511aaaf6f67170e5efe4f1d0798b0000000000",
+                        "sigHash": "8f17af53e3d3abbdf71f159ebc2f70398da5b407f224edce858c07095454fd99"
                     },
                     "expected": {
                         "witness": [
-                            "87190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995a3",
-                            "0100b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e22221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d"
+                            "4167a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe849",
+                            "01000c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486"
                         ]
                     }
                 }
             ],
             "expected": {
-                "signedTx": "0200000000010191a2b3c4d5e6f78091a2b3c4d5e6f708192a3b4c5d6e7f08192a3c4b4e6d2f9a0100000000fdffffff0200ca9a3b000000001600145dedfbf9ea599dd4e3ca6a80b333c472fd0b3f69f0006bee00000000225320c60e8dd76a1f3dc319b92b1ee5420106934132a84769a9bcb273682fcc45185f024087190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995a3420100b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e22221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d00000000",
-                "txid": "41b573008c11076cbd5d8ad073e2b38e90d2d768406f4578eb1ee791633c4197",
-                "wtxid": "6730f87f5384db2b3cc349d6425a85fb4b50a8bf6f42457ebc16270d9f082727"
+                "signedTx": "0200000000010191a2b3c4d5e6f78091a2b3c4d5e6f708192a3b4c5d6e7f08192a3c4b4e6d2f9a0100000000fdffffff0200ca9a3b000000001600145dedfbf9ea599dd4e3ca6a80b333c472fd0b3f69f0006bee000000002253208cac798568b64d3303fd75bb622b609c3733eca77af22745c239222247c7ef1402404167a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe8494201000c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e69248600000000",
+                "txid": "de130d2ed59135e15412229988a3cfd4d45b979d9e05246bbc349f4ed09043d6",
+                "wtxid": "576656fba885ef6b657fd701ff6f86c54b7083b4ddce6f649d2384ef33f8a3de"
             }
         },
         {
@@ -554,19 +554,19 @@
                 "rawUnsignedTx": "020000000701010101010101010101010101010101010101010101010101010101010101010000000000ffffffff02020202020202020202020202020202020202020202020202020202020202020100000000feffffff03030303030303030303030303030303030303030303030303030303030303030200000000fdffffff04040404040404040404040404040404040404040404040404040404040404040000000000fcffffff05050505050505050505050505050505050505050505050505050505050505050100000000fbffffff06060606060606060606060606060606060606060606060606060606060606060200000000faffffff07070707070707070707070707070707070707070707070707070707070707070000000000f9ffffff0280b2e60e000000002253203b3d2f545c4aad767be756794c0e8d1ece141fd1d46b3dc27e780c4954eff5ea00a3e11100000000160014aa2e99eb9e6a61dded3caa3d5d5e21db34c79c2120a10700",
                 "utxosSpent": [
                     {
-                        "scriptPubKey": "532007e8e8bf953dd3e17a06a297b7ccd94f06a08b71932070da10c976b5ed04ebb3",
+                        "scriptPubKey": "5320f8441d2aba824cfb1befc861791579f080298758d0d627b4dccc5f3c7230e0a1",
                         "amount": 100000000
                     },
                     {
-                        "scriptPubKey": "53200b71bcbe1a01c6e69e7597f3539a75e5c2039c7724dfef9519ff769147eb3245",
+                        "scriptPubKey": "53203410c67c94a479bc0dd8862782d12433a0209168dc4875daf56a8136bf5ae0fe",
                         "amount": 200000000
                     },
                     {
-                        "scriptPubKey": "532085ac4422272f20b3dbd61ff328e78f61c3150ac6f534ea4a6c13b18426f82918",
+                        "scriptPubKey": "53203becfed808b385445271346efb948333e5c1f90382f02cf98d43bd90758e454d",
                         "amount": 300000000
                     },
                     {
-                        "scriptPubKey": "5320c60e8dd76a1f3dc319b92b1ee5420106934132a84769a9bcb273682fcc45185f",
+                        "scriptPubKey": "53208cac798568b64d3303fd75bb622b609c3733eca77af22745c239222247c7ef14",
                         "amount": 400000000
                     },
                     {
@@ -587,87 +587,87 @@
                 "hashAmounts": "c1cb080b3c591f5baadcd5329bbe2933034751cf2992f818aca8544c681b1ceb",
                 "hashOutputs": "78a49cbb44403b8d8598c4c8ae8efe47f76e2f5faffc1f70dcdd454a67020754",
                 "hashPrevouts": "77c81deb6925054aec8247f46ac4ffaf15d80e9cabf8b605f7c1ed76bdaf3bed",
-                "hashScriptPubkeys": "1d7146c1079106382d0a5da8995bdd2818a35cfadb3d83d460a6ec5fde554773",
+                "hashScriptPubkeys": "5e012c73d04c9413fb7c9fed670a795695e96b2a2fb8b3ec9b5b4f583962aac6",
                 "hashSequences": "c3774e972807255baf5f076c6c1bec103e76cea030071384d15587a3552d9b77"
             },
             "inputSpending": [
                 {
                     "given": {
                         "txinIndex": 0,
-                        "privkey": "bba25babd0405f1d88c780ddb1686bdbabd50dffea174f8e33f4bdbbc80e3fa1",
-                        "scriptRoot": "b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e2",
+                        "privkey": "e976731b77623031931abccf784fe8424388224d60276e2e748c5854df939d30",
+                        "scriptRoot": "0c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95",
                         "hashType": 3
                     },
                     "intermediary": {
-                        "xonlyPubkey": "2221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d",
-                        "keyHash": "a0057e3aefd7106c9de3902c0e2150c7e2e1ce027d91912002d8ad6c3415113e",
-                        "sigMsg": "00030200000020a1070077c81deb6925054aec8247f46ac4ffaf15d80e9cabf8b605f7c1ed76bdaf3bedc1cb080b3c591f5baadcd5329bbe2933034751cf2992f818aca8544c681b1ceb1d7146c1079106382d0a5da8995bdd2818a35cfadb3d83d460a6ec5fde554773c3774e972807255baf5f076c6c1bec103e76cea030071384d15587a3552d9b7700000000009eb69254b4d254ab0be5e3f34b003c5a650d7ec381ec50a4da1ff74930af99c1",
-                        "sigHash": "a3ace638de423ecbc69f5b43809654cb6b9050eab22c0e0c20ca9c572100b223"
+                        "xonlyPubkey": "bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486",
+                        "keyHash": "53cf6c66db9795543c8ac0acbd3078314aa8924e31380214451c7ce0811cf55b",
+                        "sigMsg": "00030200000020a1070077c81deb6925054aec8247f46ac4ffaf15d80e9cabf8b605f7c1ed76bdaf3bedc1cb080b3c591f5baadcd5329bbe2933034751cf2992f818aca8544c681b1ceb5e012c73d04c9413fb7c9fed670a795695e96b2a2fb8b3ec9b5b4f583962aac6c3774e972807255baf5f076c6c1bec103e76cea030071384d15587a3552d9b7700000000009eb69254b4d254ab0be5e3f34b003c5a650d7ec381ec50a4da1ff74930af99c1",
+                        "sigHash": "ec3335af6eee11417875fcd935ca341160613a74a1e89bf43dd0e6ea43a037b1"
                     },
                     "expected": {
                         "witness": [
-                            "95a2727d34e943533070cf9e18ee7f96a0a2e252b6248814bf4502809fa30056eec5fa60827e69f428e1381da6c41bf9e95637964031a7621342d1b652fdebab03",
-                            "0100b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e22221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d"
+                            "9f6d605f5a970eae7f91712e6909a820cd541d1a6f051e3b66ff4e4367f9420b459e2de16b9d2f24965508e713f5a166d6ef007baa6d8d989bd0b13a7e90c5c303",
+                            "01000c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486"
                         ]
                     }
                 },
                 {
                     "given": {
                         "txinIndex": 1,
-                        "privkey": "65fd9661c182a21fd7e8dd534a01a55c95f41045b08813324bb16044a8247caf",
-                        "scriptRoot": "e1dfbbcad46a3e52c6e361f63f80abb36ec514a428f10aa4640606bb93033d2d",
+                        "privkey": "67b61f2c87092a8c6f3f9857a43ef58b4f68cf797d453be9d4507aca6c8916f3",
+                        "scriptRoot": "40867b13ddf6122807057126d60822eec6826ad34e438e0bdae2d33759615dc3",
                         "hashType": 131
                     },
                     "intermediary": {
-                        "xonlyPubkey": "48923e9dda96a87ab6ecf643095fdfe223a4a486fc9bb4d2c5dd15bfd9c69da8",
-                        "keyHash": "aed1a3415d78bbd8eb11b6b8a7a4961ba6bfc3924ea3fec275a741d5497fde37",
-                        "sigMsg": "00830200000020a107000002020202020202020202020202020202020202020202020202020202020202020100000000c2eb0b000000002253200b71bcbe1a01c6e69e7597f3539a75e5c2039c7724dfef9519ff769147eb3245feffffff38a228cadcababf8b20207c2db28dddd6790c7c08406606887e9df0a301c642f",
-                        "sigHash": "7647995ba388435aa96976cf0ab303dec0d27e3c9923fc7a3ad25e83b758ce60"
+                        "xonlyPubkey": "8da89adb3993809115af09d7f8c0b7914fbd57eb4b57674b542b58517496c5e7",
+                        "keyHash": "2d29792864d538ae6d0e5e1d2f26dc5fd77b904b07b7230786eebf57580c1710",
+                        "sigMsg": "00830200000020a107000002020202020202020202020202020202020202020202020202020202020202020100000000c2eb0b000000002253203410c67c94a479bc0dd8862782d12433a0209168dc4875daf56a8136bf5ae0fefeffffff38a228cadcababf8b20207c2db28dddd6790c7c08406606887e9df0a301c642f",
+                        "sigHash": "5712fa7b411e07620f3beacad240744d5089ac7ec92b6e7815f590769c204a6e"
                     },
                     "expected": {
                         "witness": [
-                            "0ef7ebad0a6efeba00669c74e82c5420564cb6c3f9956fc450ee3ecd90d0adfc1914e37017b694dca75ffba94bf829b1ef801cbce979e41ca54486cf8ad74f9b83",
-                            "0100e1dfbbcad46a3e52c6e361f63f80abb36ec514a428f10aa4640606bb93033d2d48923e9dda96a87ab6ecf643095fdfe223a4a486fc9bb4d2c5dd15bfd9c69da8"
+                            "963449e9e410a21365783c41dcd4f801a385ff2497100ea1930a77768085eb44329ed3440c4277272d69c85d1e250ebd30bb075d064a84d2e1e86b8b8e1333e883",
+                            "010040867b13ddf6122807057126d60822eec6826ad34e438e0bdae2d33759615dc38da89adb3993809115af09d7f8c0b7914fbd57eb4b57674b542b58517496c5e7"
                         ]
                     }
                 },
                 {
                     "given": {
                         "txinIndex": 2,
-                        "privkey": "e98cf0a73e9ee4e14824b24d3f97a94fdb3fbe1748a23c20b130594479eda6d1",
-                        "scriptRoot": "45af5b68f3513164fc724681348d332a3d2bfb528579c8a54111b94776f49ee5",
+                        "privkey": "4c952fa5618df1537e0133a6938ba1c48091c505624dce638f7cc3b6a964576a",
+                        "scriptRoot": "880070e7cadc72448a2a0921968fda698ebd9b8a433cf345b46b0919bcc7f905",
                         "hashType": 0
                     },
                     "intermediary": {
-                        "xonlyPubkey": "b94e729e3c3adc170ce219c5cd74e88f03caa1f8f6007ed6a2baa6fa576fd77e",
-                        "keyHash": "b62563d841618b35407ca2bd2e97ae8caaa1aef78420a95ae2dad560f4db49e5",
-                        "sigMsg": "00000200000020a1070077c81deb6925054aec8247f46ac4ffaf15d80e9cabf8b605f7c1ed76bdaf3bedc1cb080b3c591f5baadcd5329bbe2933034751cf2992f818aca8544c681b1ceb1d7146c1079106382d0a5da8995bdd2818a35cfadb3d83d460a6ec5fde554773c3774e972807255baf5f076c6c1bec103e76cea030071384d15587a3552d9b7778a49cbb44403b8d8598c4c8ae8efe47f76e2f5faffc1f70dcdd454a670207540002000000",
-                        "sigHash": "4b059140683db10c19d5b1ac4094fc7b9193680a2fd8f5a33c64448657089fc7"
+                        "xonlyPubkey": "8ba3ec3127dd4baeb23709768e3cf89fc597085c3f296811345ff03cd4c534e0",
+                        "keyHash": "54834a2cdad897d616d10b7723e897f604d060945b1961d0b329980ba629fd47",
+                        "sigMsg": "00000200000020a1070077c81deb6925054aec8247f46ac4ffaf15d80e9cabf8b605f7c1ed76bdaf3bedc1cb080b3c591f5baadcd5329bbe2933034751cf2992f818aca8544c681b1ceb5e012c73d04c9413fb7c9fed670a795695e96b2a2fb8b3ec9b5b4f583962aac6c3774e972807255baf5f076c6c1bec103e76cea030071384d15587a3552d9b7778a49cbb44403b8d8598c4c8ae8efe47f76e2f5faffc1f70dcdd454a670207540002000000",
+                        "sigHash": "2cf732e21389afd3bb918c19c5484fa4b539473d58f605c57c163ca1df4a2483"
                     },
                     "expected": {
                         "witness": [
-                            "f310fd2348116752fdc964c0997725255465eee21ed16394a88e16c5c4ecedb2c4654be35f2d74ebbe97b0910602111c13ca72c86163bf0e122c4f64376adebe",
-                            "010045af5b68f3513164fc724681348d332a3d2bfb528579c8a54111b94776f49ee5b94e729e3c3adc170ce219c5cd74e88f03caa1f8f6007ed6a2baa6fa576fd77e"
+                            "4649e38291695190ccf694e5e26182996f0dee88bbe3ee9f5b3854914ab9bb4bec2acf52400aae14da662330dd912c6ce7d29679a1c45008ed5b5b461a12c74b",
+                            "0100880070e7cadc72448a2a0921968fda698ebd9b8a433cf345b46b0919bcc7f9058ba3ec3127dd4baeb23709768e3cf89fc597085c3f296811345ff03cd4c534e0"
                         ]
                     }
                 },
                 {
                     "given": {
                         "txinIndex": 3,
-                        "privkey": "4d397f5caee830124439429953dcf00a375e079dfe81f10299ea5c74f6104c02",
-                        "scriptRoot": "196522a1659d376bd017a949f23fab7e4de4abb1bbcc89633a39682422b7ac6e",
+                        "privkey": "76987402eefe55f65018b4960cc092b631313086852b9eeb11185b46d802eec2",
+                        "scriptRoot": "52bad1e42d5151e7bd6fe2574369e1b0d901e08e688c80fbce74d56dcc667772",
                         "hashType": 1
                     },
                     "intermediary": {
-                        "xonlyPubkey": "719ee981df990c95d564636b4bf2ebe366c92c7181f777b5a48c94b0d6766ad9",
-                        "keyHash": "146db12505ed259800755217b111c93005f13d8a37b417b3b6fc9e9146b9680a",
-                        "sigMsg": "00010200000020a1070077c81deb6925054aec8247f46ac4ffaf15d80e9cabf8b605f7c1ed76bdaf3bedc1cb080b3c591f5baadcd5329bbe2933034751cf2992f818aca8544c681b1ceb1d7146c1079106382d0a5da8995bdd2818a35cfadb3d83d460a6ec5fde554773c3774e972807255baf5f076c6c1bec103e76cea030071384d15587a3552d9b7778a49cbb44403b8d8598c4c8ae8efe47f76e2f5faffc1f70dcdd454a670207540003000000",
-                        "sigHash": "fd17ce99d2a0ae065b80e39eb8a87f9b94b89a17d17efebec7f5fee6acda244c"
+                        "xonlyPubkey": "a4c620f34653c118bf7d2d390ad1cfd5b75be4f46fa1d305278dcd6122bb89aa",
+                        "keyHash": "e6bfd8fd60570abc9bdf962e89e9f956d670f9d3edb82bfd37b018295b91be01",
+                        "sigMsg": "00010200000020a1070077c81deb6925054aec8247f46ac4ffaf15d80e9cabf8b605f7c1ed76bdaf3bedc1cb080b3c591f5baadcd5329bbe2933034751cf2992f818aca8544c681b1ceb5e012c73d04c9413fb7c9fed670a795695e96b2a2fb8b3ec9b5b4f583962aac6c3774e972807255baf5f076c6c1bec103e76cea030071384d15587a3552d9b7778a49cbb44403b8d8598c4c8ae8efe47f76e2f5faffc1f70dcdd454a670207540003000000",
+                        "sigHash": "9e2c72a687578aace5bd6b1440aa06b6c98b91f0846e080cd2279ba890e88ff3"
                     },
                     "expected": {
                         "witness": [
-                            "62f037756ce6831b58a174938ca1339bd4df58c8bb0cef057c3c8b5ac67cbf1475029981388c1f420918657bb74a7391520fc8fba4ae691a2151d66f3267c78001",
-                            "0100196522a1659d376bd017a949f23fab7e4de4abb1bbcc89633a39682422b7ac6e719ee981df990c95d564636b4bf2ebe366c92c7181f777b5a48c94b0d6766ad9"
+                            "ae19c13bfe06176649ae322790a8a556fe3468f273b6ec4ff8391b5d28a983645243d146f9750dcce9840dda06cbc80ca91163bcc2d6556862c7a6642fc51bbb01",
+                            "010052bad1e42d5151e7bd6fe2574369e1b0d901e08e688c80fbce74d56dcc667772a4c620f34653c118bf7d2d390ad1cfd5b75be4f46fa1d305278dcd6122bb89aa"
                         ]
                     }
                 },
@@ -681,12 +681,12 @@
                     "intermediary": {
                         "xonlyPubkey": "774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb",
                         "keyHash": "c954e57077e1971e7dfc0b89e0a5ae667854ad9de50791779ca3e4bd5e7710a2",
-                        "sigMsg": "00020200000020a1070077c81deb6925054aec8247f46ac4ffaf15d80e9cabf8b605f7c1ed76bdaf3bedc1cb080b3c591f5baadcd5329bbe2933034751cf2992f818aca8544c681b1ceb1d7146c1079106382d0a5da8995bdd2818a35cfadb3d83d460a6ec5fde554773c3774e972807255baf5f076c6c1bec103e76cea030071384d15587a3552d9b770004000000",
-                        "sigHash": "2bfefa67500de6d5fe915e794f2da7650d2d89218fd9526b4fa37194bc89b68a"
+                        "sigMsg": "00020200000020a1070077c81deb6925054aec8247f46ac4ffaf15d80e9cabf8b605f7c1ed76bdaf3bedc1cb080b3c591f5baadcd5329bbe2933034751cf2992f818aca8544c681b1ceb5e012c73d04c9413fb7c9fed670a795695e96b2a2fb8b3ec9b5b4f583962aac6c3774e972807255baf5f076c6c1bec103e76cea030071384d15587a3552d9b770004000000",
+                        "sigHash": "d02c6fbc53629d907ac09a4b7261127c713c4fffa658715e61b15b69dd42b40c"
                     },
                     "expected": {
                         "witness": [
-                            "663d5892609fa43e414b0d3b087ea4cb473f54513fb6d85369107d162be5388a60e129b6a100bb6cfcb06a98bfff8006743f5478fb855d602d25fa32cab8d59a02",
+                            "145d14be772d4c4bbfea03a190a52f82e99ef109cfbebd321388c2855db393636b8726489492023846075aeced80b18530b7576dc9a330185d84cad8dc048af102",
                             "01000000000000000000000000000000000000000000000000000000000000000000774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb"
                         ]
                     }
@@ -733,9 +733,9 @@
                 }
             ],
             "expected": {
-                "signedTx": "0200000000010701010101010101010101010101010101010101010101010101010101010101010000000000ffffffff02020202020202020202020202020202020202020202020202020202020202020100000000feffffff03030303030303030303030303030303030303030303030303030303030303030200000000fdffffff04040404040404040404040404040404040404040404040404040404040404040000000000fcffffff05050505050505050505050505050505050505050505050505050505050505050100000000fbffffff06060606060606060606060606060606060606060606060606060606060606060200000000faffffff07070707070707070707070707070707070707070707070707070707070707070000000000f9ffffff0280b2e60e000000002253203b3d2f545c4aad767be756794c0e8d1ece141fd1d46b3dc27e780c4954eff5ea00a3e11100000000160014aa2e99eb9e6a61dded3caa3d5d5e21db34c79c21024195a2727d34e943533070cf9e18ee7f96a0a2e252b6248814bf4502809fa30056eec5fa60827e69f428e1381da6c41bf9e95637964031a7621342d1b652fdebab03420100b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e22221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d02410ef7ebad0a6efeba00669c74e82c5420564cb6c3f9956fc450ee3ecd90d0adfc1914e37017b694dca75ffba94bf829b1ef801cbce979e41ca54486cf8ad74f9b83420100e1dfbbcad46a3e52c6e361f63f80abb36ec514a428f10aa4640606bb93033d2d48923e9dda96a87ab6ecf643095fdfe223a4a486fc9bb4d2c5dd15bfd9c69da80240f310fd2348116752fdc964c0997725255465eee21ed16394a88e16c5c4ecedb2c4654be35f2d74ebbe97b0910602111c13ca72c86163bf0e122c4f64376adebe42010045af5b68f3513164fc724681348d332a3d2bfb528579c8a54111b94776f49ee5b94e729e3c3adc170ce219c5cd74e88f03caa1f8f6007ed6a2baa6fa576fd77e024162f037756ce6831b58a174938ca1339bd4df58c8bb0cef057c3c8b5ac67cbf1475029981388c1f420918657bb74a7391520fc8fba4ae691a2151d66f3267c78001420100196522a1659d376bd017a949f23fab7e4de4abb1bbcc89633a39682422b7ac6e719ee981df990c95d564636b4bf2ebe366c92c7181f777b5a48c94b0d6766ad90241663d5892609fa43e414b0d3b087ea4cb473f54513fb6d85369107d162be5388a60e129b6a100bb6cfcb06a98bfff8006743f5478fb855d602d25fa32cab8d59a024201000000000000000000000000000000000000000000000000000000000000000000774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb0241ed09db8633a79b3bc5334e9728e32672fdacd141f3ca3e384efe76013b49c022d0ebf3b9f1d5711f644d36a8f4679ee334704660b1f24b1d3304f51c7a440a82814201000000000000000000000000000000000000000000000000000000000000000000d01115d548e7561b15c38f004d734633687cf4419620095bc5b0f47070afe85a02410f7d7f641f8258e13dc46c863d24042d65857f4729b30b01a0587e39ff79b97b94aa10c8e2ccd11901a174e2acc43b709018717531e8766594e6bace90a2a7be824201000000000000000000000000000000000000000000000000000000000000000000f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa820a10700",
+                "signedTx": "0200000000010701010101010101010101010101010101010101010101010101010101010101010000000000ffffffff02020202020202020202020202020202020202020202020202020202020202020100000000feffffff03030303030303030303030303030303030303030303030303030303030303030200000000fdffffff04040404040404040404040404040404040404040404040404040404040404040000000000fcffffff05050505050505050505050505050505050505050505050505050505050505050100000000fbffffff06060606060606060606060606060606060606060606060606060606060606060200000000faffffff07070707070707070707070707070707070707070707070707070707070707070000000000f9ffffff0280b2e60e000000002253203b3d2f545c4aad767be756794c0e8d1ece141fd1d46b3dc27e780c4954eff5ea00a3e11100000000160014aa2e99eb9e6a61dded3caa3d5d5e21db34c79c2102419f6d605f5a970eae7f91712e6909a820cd541d1a6f051e3b66ff4e4367f9420b459e2de16b9d2f24965508e713f5a166d6ef007baa6d8d989bd0b13a7e90c5c3034201000c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e6924860241963449e9e410a21365783c41dcd4f801a385ff2497100ea1930a77768085eb44329ed3440c4277272d69c85d1e250ebd30bb075d064a84d2e1e86b8b8e1333e88342010040867b13ddf6122807057126d60822eec6826ad34e438e0bdae2d33759615dc38da89adb3993809115af09d7f8c0b7914fbd57eb4b57674b542b58517496c5e702404649e38291695190ccf694e5e26182996f0dee88bbe3ee9f5b3854914ab9bb4bec2acf52400aae14da662330dd912c6ce7d29679a1c45008ed5b5b461a12c74b420100880070e7cadc72448a2a0921968fda698ebd9b8a433cf345b46b0919bcc7f9058ba3ec3127dd4baeb23709768e3cf89fc597085c3f296811345ff03cd4c534e00241ae19c13bfe06176649ae322790a8a556fe3468f273b6ec4ff8391b5d28a983645243d146f9750dcce9840dda06cbc80ca91163bcc2d6556862c7a6642fc51bbb0142010052bad1e42d5151e7bd6fe2574369e1b0d901e08e688c80fbce74d56dcc667772a4c620f34653c118bf7d2d390ad1cfd5b75be4f46fa1d305278dcd6122bb89aa0241145d14be772d4c4bbfea03a190a52f82e99ef109cfbebd321388c2855db393636b8726489492023846075aeced80b18530b7576dc9a330185d84cad8dc048af1024201000000000000000000000000000000000000000000000000000000000000000000774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb0241ed09db8633a79b3bc5334e9728e32672fdacd141f3ca3e384efe76013b49c022d0ebf3b9f1d5711f644d36a8f4679ee334704660b1f24b1d3304f51c7a440a82814201000000000000000000000000000000000000000000000000000000000000000000d01115d548e7561b15c38f004d734633687cf4419620095bc5b0f47070afe85a02410f7d7f641f8258e13dc46c863d24042d65857f4729b30b01a0587e39ff79b97b94aa10c8e2ccd11901a174e2acc43b709018717531e8766594e6bace90a2a7be824201000000000000000000000000000000000000000000000000000000000000000000f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa820a10700",
                 "txid": "145bb810498d508d9ab22b052b1b142b662b71f505ed066b981820276b50401d",
-                "wtxid": "e7b049762aef2d63ec3216cfb8d05c6c2b1a9dc9bbf8a12f1c265a74dbc2dece"
+                "wtxid": "b05890e9952ca832aac3fe9357ec8fe50c7317b83e1a7dfd47e49954aa1f7af5"
             }
         }
     ],
@@ -862,7 +862,7 @@
         {
             "spend": "keyPath",
             "witness": [
-                "0100b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e22221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d"
+                "01000c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486"
             ],
             "scriptError": "QRH3_KEYPATH_WITNESS_SIZE",
             "comment": "the opening alone: knowing an opening is not enough to spend"
@@ -871,8 +871,8 @@
             "spend": "keyPath",
             "witness": [
                 "01",
-                "87190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995a3",
-                "0100b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e22221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d"
+                "4167a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe849",
+                "01000c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486"
             ],
             "scriptError": "QRH3_KEYPATH_WITNESS_SIZE",
             "comment": "an extra element under the signature"
@@ -880,8 +880,8 @@
         {
             "spend": "keyPath",
             "witness": [
-                "87190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995a3",
-                "0100b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0"
+                "4167a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe849",
+                "01000c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc"
             ],
             "scriptError": "QRH3_OPENING_SIZE",
             "comment": "opening shorter than 34 bytes"
@@ -889,8 +889,8 @@
         {
             "spend": "keyPath",
             "witness": [
-                "87190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995a3",
-                "2221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d",
+                "4167a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe849",
+                "bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486",
                 "01"
             ],
             "scriptError": "QRH3_OPENING_SIZE",
@@ -899,8 +899,8 @@
         {
             "spend": "keyPath",
             "witness": [
-                "87190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995a3",
-                "0200b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e22221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d"
+                "4167a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe849",
+                "02000c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486"
             ],
             "scriptError": "WITNESS_PROGRAM_MISMATCH",
             "comment": "scheme_id changed to 0x02: the scheme is committed"
@@ -908,8 +908,8 @@
         {
             "spend": "keyPath",
             "witness": [
-                "87190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995a3",
-                "0100b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e2c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+                "4167a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe849",
+                "01000c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
             ],
             "scriptError": "WITNESS_PROGRAM_MISMATCH",
             "comment": "another public key"
@@ -917,8 +917,8 @@
         {
             "spend": "keyPath",
             "witness": [
-                "87190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995a3",
-                "010000000000000000000000000000000000000000000000000000000000000000002221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d"
+                "4167a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe849",
+                "01000000000000000000000000000000000000000000000000000000000000000000bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486"
             ],
             "scriptError": "WITNESS_PROGRAM_MISMATCH",
             "comment": "another script root"
@@ -926,8 +926,8 @@
         {
             "spend": "keyPath",
             "witness": [
-                "87190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995a3",
-                "0100b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e2a0057e3aefd7106c9de3902c0e2150c7e2e1ce027d91912002d8ad6c3415113e"
+                "4167a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe849",
+                "01000c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc9553cf6c66db9795543c8ac0acbd3078314aa8924e31380214451c7ce0811cf55b"
             ],
             "scriptError": "WITNESS_PROGRAM_MISMATCH",
             "comment": "the key hash where the key path wants the key: it is hashed again"
@@ -935,8 +935,8 @@
         {
             "spend": "keyPath",
             "witness": [
-                "87190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995a3",
-                "0101b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e22221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d"
+                "4167a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe849",
+                "01010c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486"
             ],
             "scriptError": "WITNESS_PROGRAM_MISMATCH",
             "comment": "spend_type changed to script path: the key is read as a key hash"
@@ -944,8 +944,8 @@
         {
             "spend": "keyPath",
             "witness": [
-                "87190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995a3",
-                "0102b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e22221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d"
+                "4167a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe849",
+                "01020c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486"
             ],
             "scriptError": "QRH3_SPEND_TYPE",
             "comment": "spend_type 0x02 is not defined"
@@ -953,8 +953,8 @@
         {
             "spend": "keyPath",
             "witness": [
-                "86190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995a3",
-                "0100b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e22221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d"
+                "4067a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe849",
+                "01000c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486"
             ],
             "scriptError": "SCHNORR_SIG",
             "comment": "signature does not verify"
@@ -962,8 +962,8 @@
         {
             "spend": "keyPath",
             "witness": [
-                "87190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995a301",
-                "0100b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e22221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d"
+                "4167a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe84901",
+                "01000c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486"
             ],
             "scriptError": "SCHNORR_SIG",
             "comment": "SIGHASH_ALL appended to a signature made with SIGHASH_DEFAULT"
@@ -971,8 +971,8 @@
         {
             "spend": "keyPath",
             "witness": [
-                "87190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995",
-                "0100b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e22221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d"
+                "4167a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe8",
+                "01000c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486"
             ],
             "scriptError": "SCHNORR_SIG_SIZE",
             "comment": "63-byte signature"
@@ -980,8 +980,8 @@
         {
             "spend": "keyPath",
             "witness": [
-                "87190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995a300",
-                "0100b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e22221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d"
+                "4167a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe84900",
+                "01000c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486"
             ],
             "scriptError": "SCHNORR_SIG_HASHTYPE",
             "comment": "explicit hash type 0x00; SIGHASH_DEFAULT must be implicit"
@@ -989,8 +989,8 @@
         {
             "spend": "keyPath",
             "witness": [
-                "87190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995a304",
-                "0100b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e22221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d"
+                "4167a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe84904",
+                "01000c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486"
             ],
             "scriptError": "SCHNORR_SIG_HASHTYPE",
             "comment": "hash type 0x04 is undefined"
@@ -998,8 +998,8 @@
         {
             "spend": "keyPath",
             "witness": [
-                "87190c8e2530aba79caf747205d198e47ec5081ca860ebb682ef06d93684d84cb316293c3e11d2347b35bb835fd350ae23259bf7bf9b38e589d542f95b9995a3",
-                "0100b2c25a98b88b2ebae89ae7f3b2a88434a3de9db4ae49696f7b608f8aa497b0e22221c2b8c8a7eef9cd059ddce4f0b179d3ec0c0fefca545ec35edd947f80cd6d",
+                "4167a3b3b0614fe91ea8715ddbfd0422b1a01cf6f8acf411f0baa24ff44f560dd4942b14117983d272571de60b04836bc6e7f4d3e6adbf5be39f9e83b4abe849",
+                "01000c8267f65d2dc8a6f2798b7b061ca91439e1b23ac17a3b3623ba55ebcf0bdc95bfe772edc99ee1c757cefb08641ea664cc79b36b90f26bd7067890382e692486",
                 "5000"
             ],
             "scriptError": "SCHNORR_SIG",
