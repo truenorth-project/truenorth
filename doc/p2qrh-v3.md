@@ -348,6 +348,10 @@ or not, as Bitcoin Core did for Taproot before its activation. A node that
 relays non-standard transactions therefore still accepts only v3 spends that
 are valid both with and without v3.
 
+`SCRIPT_VERIFY_QRH3` is one of the mandatory script flags, as the flags of v2
+and Taproot are: every flag a block can be checked against is in that set, so
+a script failure in a block is reported as a consensus failure.
+
 ## Upgradability
 
 For each rule, what a later soft fork can add on top of it. A rule that fails
