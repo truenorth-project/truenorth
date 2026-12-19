@@ -5,6 +5,7 @@
 
 #include <bitcoin-build-config.h> // IWYU pragma: keep
 
+#include <chainparams.h>
 #include <core_io.h>
 #include <key_io.h>
 #include <rpc/server.h>
@@ -750,13 +751,17 @@ static RPCHelpMan createwalletdescriptor()
 {
     return RPCHelpMan{"createwalletdescriptor",
         "Creates the wallet's descriptor for the given address type. "
-        "The address type must be one that the wallet does not already have a descriptor for."
+        "The address type must be one that the wallet does not already have a descriptor for.\n"
+        "With the type bech32m-qrh and qrh_version 3, creates the descriptor for P2QRH v3 outputs, on the path m/89h/<coin_type>/0h. "
+        "It becomes the wallet's active bech32m-qrh descriptor, so new addresses of that type are v3 addresses, "
+        "and the v2 descriptor stays in the wallet."
         + HELP_REQUIRING_PASSPHRASE,
         {
             {"type", RPCArg::Type::STR, RPCArg::Optional::NO, "The address type the descriptor will produce. Options are " + FormatAllOutputTypes() + "."},
             {"options", RPCArg::Type::OBJ_NAMED_PARAMS, RPCArg::Optional::OMITTED, "", {
                 {"internal", RPCArg::Type::BOOL, RPCArg::DefaultHint{"Both external and internal will be generated unless this parameter is specified"}, "Whether to only make one descriptor that is internal (if parameter is true) or external (if parameter is false)"},
                 {"hdkey", RPCArg::Type::STR, RPCArg::DefaultHint{"The HD key used by all other active descriptors"}, "The HD key that the wallet knows the private key of, listed using 'gethdkeys', to use for this descriptor's key"},
+                {"qrh_version", RPCArg::Type::NUM, RPCArg::Default{2}, "The P2QRH output version, 2 or 3. Only with the type bech32m-qrh. Version 3 is refused on mainnet until v3 is active"},
             }},
         },
         RPCResult{
@@ -769,6 +774,7 @@ static RPCHelpMan createwalletdescriptor()
         },
         RPCExamples{
             HelpExampleCli("createwalletdescriptor", "bech32m")
+            + HelpExampleCli("-named createwalletdescriptor", "type=bech32m-qrh qrh_version=3")
             + HelpExampleRpc("createwalletdescriptor", "bech32m")
         },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
@@ -785,6 +791,18 @@ static RPCHelpMan createwalletdescriptor()
             UniValue internal_only{options["internal"]};
             UniValue hdkey{options["hdkey"]};
 
+            bool qrh3{false};
+            if (const UniValue qrh_version{options["qrh_version"]}; !qrh_version.isNull()) {
+                if (*output_type != OutputType::BECH32M_QRH) {
+                    throw JSONRPCError(RPC_INVALID_PARAMETER, "qrh_version is only for the address type bech32m-qrh");
+                }
+                const int version{qrh_version.getInt<int>()};
+                if (version != 2 && version != 3) {
+                    throw JSONRPCError(RPC_INVALID_PARAMETER, "qrh_version must be 2 or 3");
+                }
+                qrh3 = version == 3;
+            }
+
             std::vector<bool> internals;
             if (internal_only.isNull()) {
                 internals.push_back(false);
@@ -795,6 +813,12 @@ static RPCHelpMan createwalletdescriptor()
 
             LOCK(pwallet->cs_wallet);
             EnsureWalletIsUnlocked(*pwallet);
+
+            // P2QRH v3 outputs are unprotected until v3 activates, so a
+            // mainnet wallet does not make a descriptor for them before then.
+            if (qrh3 && !CanCreateQRH3Outputs(Params().IsTestChain(), Params().GetConsensus().QRH3Height, pwallet->chain().getHeight())) {
+                throw JSONRPCError(RPC_WALLET_ERROR, "P2QRH v3 is not active on this network. A descriptor for v3 outputs cannot be created before it activates");
+            }
 
             CExtPubKey xpub;
             if (hdkey.isNull()) {
@@ -819,10 +843,10 @@ static RPCHelpMan createwalletdescriptor()
             std::vector<std::reference_wrapper<DescriptorScriptPubKeyMan>> spkms;
             WalletBatch batch{pwallet->GetDatabase()};
             for (bool internal : internals) {
-                WalletDescriptor w_desc = GenerateWalletDescriptor(xpub, *output_type, internal);
+                WalletDescriptor w_desc = qrh3 ? GenerateQRH3WalletDescriptor(xpub, internal) : GenerateWalletDescriptor(xpub, *output_type, internal);
                 uint256 w_id = DescriptorID(*w_desc.descriptor);
                 if (!pwallet->GetScriptPubKeyMan(w_id)) {
-                    spkms.emplace_back(pwallet->SetupDescriptorScriptPubKeyMan(batch, active_hdkey, *output_type, internal));
+                    spkms.emplace_back(pwallet->SetupDescriptorScriptPubKeyMan(batch, active_hdkey, w_desc, *output_type, internal));
                 }
             }
             if (spkms.empty()) {
