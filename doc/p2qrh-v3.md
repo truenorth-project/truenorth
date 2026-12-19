@@ -408,11 +408,126 @@ on any chain where a height is set.
 - A wallet refuses to import a descriptor for v3 outputs, and to pay to a v3
   address, on mainnet until v3 is active for the next block
   (see [No mainnet use before activation](#no-mainnet-use-before-activation)).
-- PSBT: a signer that holds the descriptor signs a v3 input, and a script-path
-  spend records its signatures in the BIP-371 script signature field. Fields
-  for passing the opening and the script tree to a signer without the
-  descriptor, where v3 differs from BIP-371 (the opening instead of the
-  internal key and Merkle root), are still to be specified.
+- PSBT: a wallet that holds the descriptor writes into a PSBT what a signer
+  without it needs, and signs and finalizes from a PSBT that has it. See
+  [PSBT](#psbt).
+
+## PSBT
+
+A signer that does not hold the descriptor, a hardware wallet for one, cannot
+tell from a v3 output what it commits to. The PSBT has to say. v3 uses the
+BIP-371 fields whose meaning is unchanged, and three fields of its own where
+BIP-371's do not fit.
+
+### Fields
+
+The new fields are BIP-174 proprietary fields: type `0xFC`, then the
+identifier `truenorth` (9 ASCII bytes, preceded by their length), then a
+subtype, then the key data. A type number chosen here could be assigned to
+something else by a later BIP. A proprietary field cannot, and software that
+does not know it carries it along.
+
+| Map | Subtype | Name | Key data | Value |
+|---|---|---|---|---|
+| input | `0x00` | `PSBT_IN_QRH3_OPENING` | none | the key-path opening of the output spent |
+| input | `0x01` | `PSBT_IN_QRH3_LEAF_SCRIPT` | a control block | a leaf script |
+| output | `0x00` | `PSBT_OUT_QRH3_OPENING` | none | the key-path opening of the output created |
+
+The key of an opening field is the 12 bytes
+`fc 09 74 72 75 65 6e 6f 72 74 68 00`. The key of a leaf script field is
+`fc 09 74 72 75 65 6e 6f 72 74 68 01` followed by the control block.
+
+The key-path opening is the one of [Witness format](#witness-format):
+`scheme_id || 0x00 || script_root || pubkey`, 66 bytes for `scheme_id=0x01`.
+It names everything the output commits to, in the layout consensus reads.
+
+A control block is `leaf_version || path`, as in the witness. The value of a
+leaf script field is the script alone: the leaf version is the control
+block's first byte. One script may appear under several control blocks.
+
+BIP-371 fields used for v3, with the meaning they have there:
+
+| Field | In v3 |
+|---|---|
+| `PSBT_IN_TAP_KEY_SIG` (`0x13`) | the key-path signature |
+| `PSBT_IN_TAP_SCRIPT_SIG` (`0x14`) | a signature for a leaf, under the x-only key and the leaf hash |
+| `PSBT_IN_TAP_BIP32_DERIVATION` (`0x16`), `PSBT_OUT_TAP_BIP32_DERIVATION` (`0x07`) | where a key comes from: the committed key with no leaf hashes, a key in a leaf with the hashes of its leaves |
+| `PSBT_OUT_TAP_TREE` (`0x06`) | the script tree of an output created |
+
+BIP-371 fields not used for v3: `PSBT_IN_TAP_INTERNAL_KEY` (`0x17`),
+`PSBT_IN_TAP_MERKLE_ROOT` (`0x18`), `PSBT_IN_TAP_LEAF_SCRIPT` (`0x15`) and
+`PSBT_OUT_TAP_INTERNAL_KEY` (`0x05`). A signer that read the key and the root
+from the Taproot fields would tweak the key, and v3 does not. The Taproot
+fields also have no place for `scheme_id`, none for a key that is not 32
+bytes, and none for the script root of an output without a tree. A v3 control
+block has no key in it, so it is not a valid key for `0x15`.
+
+### Validity
+
+A PSBT with an invalid field is rejected.
+
+- An opening field: `spend_type` is `0x00`, and the key has the size its
+  scheme defines. For a `scheme_id` without rules, the key is at least one
+  byte.
+- A leaf script field: the control block is `1 + 32·m` bytes, `0 ≤ m ≤ 128`,
+  and the script is at least one byte.
+- Each key appears once in a map.
+
+### Roles
+
+**Updater.** For each v3 input it has the descriptor of, and each v3 output
+of its own: the opening, and the derivation of the committed key and of every
+key in a leaf. For an input, each leaf script with its control block. For an
+output, the tree.
+
+**Signer.** A signer trusts none of these fields until it has checked them.
+
+1. Compute the commitment from the opening ([Commitment](#commitment)) and
+   compare it with the witness program of the output spent. If they differ,
+   do not sign the input.
+2. Key path: if the signer holds the committed key, it signs BIP-341's
+   key-path message with that key as it is. There is no tweak. The signature
+   goes in `PSBT_IN_TAP_KEY_SIG`.
+3. Script path: compute the script root from a leaf script and its control
+   block (steps 7.2 and 7.3 of [Consensus validation](#consensus-validation)),
+   and use
+   the leaf only if the result is the opening's `script_root`. Sign as for a
+   BIP-342 leaf. The signature goes in `PSBT_IN_TAP_SCRIPT_SIG`.
+4. An output is the signer's own, change for one, only if the commitment
+   computed from its opening is the output's witness program and the signer
+   derives the committed key, or a key in a leaf, itself. If the output has a
+   tree field, the root of that tree is the opening's `script_root`. An
+   output without a script tree has no tree field: its root is in the
+   opening, and a signer that holds the chain code can compute it again
+   ([No-tree outputs](#no-tree-outputs)).
+
+A hash type other than `SIGHASH_DEFAULT` is asked for and recorded as BIP-371
+does for Taproot.
+
+**Finalizer.** After the same two checks as a signer:
+
+- key path: `[signature] [opening]`, the opening as the field has it;
+- script path: `[script inputs …] [script] [control] [opening]`, where this
+  opening is the field's with `spend_type` set to `0x01` and the key replaced
+  by its `key_hash`.
+
+A finalized input no longer carries these fields.
+
+### What is not covered
+
+- A scheme other than `0x01`. An opening for one is carried and not used. The
+  fields for its signatures come with its rules.
+- MuSig2. The BIP-373 fields apply to a committed key that is an aggregate,
+  and TrueNorth Core does not sign for one yet.
+
+### In TrueNorth Core
+
+`walletcreatefundedpsbt`, `walletprocesspsbt`, `utxoupdatepsbt` and
+`descriptorprocesspsbt` write the fields for the outputs whose descriptors
+they hold. They sign from the fields when they hold a key and no descriptor,
+and `finalizepsbt` builds the witness from the PSBT alone. `decodepsbt` shows
+an opening as `qrh3_opening`, with `scheme_id`, `script_root` and `key`, and
+the leaf scripts as `qrh3_scripts`.
 
 ## Test vectors and tests
 
@@ -450,6 +565,13 @@ test framework's Python implementation; `src/test/p2qrh3_vector_tests.cpp`
 checks every value against TrueNorth Core's descriptor, signing and script
 code. The format can still change until v3 activates, and the vectors change
 with it.
+
+`src/test/qrh3_psbt_tests.cpp` and `test/functional/wallet_qrh3_psbt.py`
+cover the [PSBT](#psbt) fields: what an updater writes, signing with a key
+and no descriptor on either path, finalizing with nothing, and every validity
+rule. The functional test has a signer written from that section alone, which
+signs the PSBTs the wallet makes. There are no PSBT vectors in the JSON file
+yet.
 
 Tests:
 

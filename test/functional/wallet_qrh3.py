@@ -201,7 +201,8 @@ class WalletQRH3Test(BitcoinTestFramework):
         for item in node.decodepsbt(signed["psbt"])["inputs"]:
             assert_equal(len(item["taproot_key_path_sig"]), 2 * 64)
             assert "final_scriptwitness" not in item
-        # Finalizing needs the opening, which the watch-only wallet has.
+        # Finalizing needs the opening, which the PSBT carries: any wallet
+        # can do it (wallet_qrh3_psbt.py finalizes with none).
         finalized = watch.walletprocesspsbt(psbt=signed["psbt"], sign=False, finalize=True)
         assert_equal(finalized["complete"], True)
         two_step_txid = node.sendrawtransaction(finalized["hex"])
