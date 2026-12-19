@@ -16,6 +16,16 @@
 //
 // Also has -benchmark=1 for raw hash-rate testing without a node running.
 //
+// Pools: a template may carry its own coinbase (BIP 22 "coinbasetxn") and a
+// share target easier than the block's ("target"). The miner then mines that
+// coinbase unchanged (the pool makes each one unique) and submits every hash
+// that meets the target; only those that also meet the block's bits are
+// blocks. A pool that serves getblocktemplate/submitblock/getblockhash, such
+// as NorthP2Pool, is used by pointing -rpchost/-rpcport at it, with the
+// login it asks for (NorthP2Pool: -rpcuser=<your address>). A template from
+// truenorthd carries neither field (its "target" is the block's own), so solo
+// mining is unchanged.
+//
 // RandomX mode selection: `-mode=auto|light|fast` (default auto).
 //   auto  = pick FAST when >= 2560 MiB memory is available, else LIGHT.
 //   light = 256 MiB cache. Slow but small footprint (Raspberry Pi etc.).
@@ -158,6 +168,20 @@ struct HTTPReply {
 struct RpcTimeout : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
+
+//! A JSON-RPC error reply, with its code (RPC_IN_WARMUP, RPC_CLIENT_IN_INITIAL_DOWNLOAD, ...).
+struct RpcError : std::runtime_error {
+    RpcError(int code_in, const std::string& what) : std::runtime_error(what), code(code_in) {}
+    int code;
+};
+
+//! Errors that mean "not ready yet, ask again": the node (or pool) is still
+//! starting or syncing. Mining waits through them instead of exiting.
+bool IsNotReadyError(int code)
+{
+    return code == -28 /* RPC_IN_WARMUP */ || code == -10 /* RPC_CLIENT_IN_INITIAL_DOWNLOAD */ ||
+           code == -9 /* RPC_CLIENT_NOT_CONNECTED */;
+}
 
 void RpcHttpDone(struct evhttp_request* req, void* ctx)
 {
@@ -355,7 +379,8 @@ UniValue RpcCall(const RpcConfig& cfg, const std::string& method, const UniValue
         const UniValue& err = reply["error"];
         if (!err.isNull()) {
             const std::string msg = err["message"].isStr() ? err["message"].get_str() : err.write();
-            throw std::runtime_error("RPC method " + method + " returned error: " + msg);
+            const int code = err["code"].isNum() ? err["code"].getInt<int>() : 0;
+            throw RpcError(code, "RPC method " + method + " returned error: " + msg);
         }
         return reply["result"];
     }
@@ -460,13 +485,27 @@ CBlock AssembleBlock(const UniValue& tmpl, const CScript& pay, uint64_t extranon
     // is absent and no commitment vout is needed.
     const bool segwit_active = tmpl.exists("default_witness_commitment");
 
-    // Build coinbase with a zero-hash commitment placeholder (if SegWit
-    // active); we patch it once we know the witness merkle root over the
-    // final tx set.
-    CMutableTransaction cb = BuildCoinbase(height, cbvalue, pay,
-                                           /*add_witness_commitment_placeholder=*/segwit_active,
-                                           extranonce);
-    block.vtx.push_back(MakeTransactionRef(std::move(cb)));
+    // A pool's template carries its own coinbase (BIP 22 "coinbasetxn"): it
+    // pays the pool's miners and already holds the witness commitment for the
+    // template's transactions. It is used exactly as given; the pool makes
+    // each one unique, so no extranonce goes into it.
+    const bool pool_coinbase = tmpl.exists("coinbasetxn") && tmpl["coinbasetxn"].isObject();
+    if (pool_coinbase) {
+        CMutableTransaction cb;
+        if (!DecodeHexTx(cb, tmpl["coinbasetxn"]["data"].get_str(), /*try_no_witness=*/true, /*try_witness=*/true) ||
+            cb.vin.size() != 1 || !cb.vin[0].prevout.IsNull()) {
+            Die("template's coinbasetxn is not a coinbase transaction");
+        }
+        block.vtx.push_back(MakeTransactionRef(std::move(cb)));
+    } else {
+        // Build coinbase with a zero-hash commitment placeholder (if SegWit
+        // active); we patch it once we know the witness merkle root over the
+        // final tx set.
+        CMutableTransaction cb = BuildCoinbase(height, cbvalue, pay,
+                                               /*add_witness_commitment_placeholder=*/segwit_active,
+                                               extranonce);
+        block.vtx.push_back(MakeTransactionRef(std::move(cb)));
+    }
 
     // Deserialise + append every template transaction. coinbasevalue from
     // the template already includes subsidy + sum-of-fees, so vout[0] needs
@@ -483,7 +522,7 @@ CBlock AssembleBlock(const UniValue& tmpl, const CScript& pay, uint64_t extranon
         }
     }
 
-    if (segwit_active) {
+    if (segwit_active && !pool_coinbase) {
         // BIP141: commitment = SHA256d(witness_merkle_root || reserved_value).
         // BlockWitnessMerkleRoot treats the coinbase's wtxid as zero, so the
         // placeholder we put in vout[1] does not affect the witness merkle
@@ -519,7 +558,8 @@ bool MineOnce(CBlock& block,
               std::chrono::seconds budget,
               int num_threads,
               uint64_t& out_hashes,
-              const std::atomic<bool>* abandon)
+              const std::atomic<bool>* abandon,
+              uint256* out_hash)
 {
     if (num_threads < 1) num_threads = 1;
 
@@ -529,6 +569,7 @@ bool MineOnce(CBlock& block,
     std::atomic<bool> found{false};
     std::atomic<uint64_t> total_hashes{0};
     std::atomic<uint32_t> winning_nonce{0};
+    uint256 winning_hash;                   // written once, by the CAS winner, read after join()
 
     // Pre-serialise the block header into 80 bytes. CBlockHeader layout:
     // version(4) + prevhash(32) + merkleroot(32) + time(4) + bits(4) +
@@ -572,6 +613,7 @@ bool MineOnce(CBlock& block,
                     if (found.compare_exchange_strong(expected, true,
                                                       std::memory_order_acq_rel)) {
                         winning_nonce.store(n, std::memory_order_release);
+                        winning_hash = h;
                     }
                     break;
                 }
@@ -609,6 +651,7 @@ bool MineOnce(CBlock& block,
     out_hashes = total_hashes.load(std::memory_order_relaxed);
     if (found.load(std::memory_order_acquire)) {
         block.nNonce = winning_nonce.load(std::memory_order_acquire);
+        if (out_hash) *out_hash = winning_hash;
         return true;
     }
     return false;
@@ -969,7 +1012,18 @@ try {
             gbt_arg.pushKV("capabilities", caps);
         }
         gbt_params.push_back(gbt_arg);
-        UniValue tmpl = RpcCall(cfg, "getblocktemplate", gbt_params);
+        UniValue tmpl;
+        try {
+            tmpl = RpcCall(cfg, "getblocktemplate", gbt_params);
+        } catch (const RpcError& e) {
+            // Still starting or syncing (the node, or a pool catching up on its
+            // share chain): wait and ask again instead of exiting.
+            if (!IsNotReadyError(e.code)) throw;
+            std::fprintf(stderr, "  not ready yet (%s); asking again in 10s\n", e.what());
+            for (int i = 0; i < 100 && !g_stop.load(); ++i)
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            continue;
+        }
         const int height = tmpl["height"].getInt<int>();
         const uint256 seed = SeedKeyForNextHeight(cfg, height);
 
@@ -982,8 +1036,16 @@ try {
                      static_cast<long long>(tmpl["coinbasevalue"].getInt<int64_t>()));
 
         CBlock block = AssembleBlock(tmpl, pay, extranonce++);
-        arith_uint256 target;
-        target.SetCompact(block.nBits);
+        arith_uint256 block_target;
+        block_target.SetCompact(block.nBits);
+        // BIP 22 "target": what a hash must meet to be submitted. truenorthd
+        // gives the block's own target; a pool gives its easier share target,
+        // and only hashes that also meet block_target are blocks.
+        arith_uint256 target = block_target;
+        if (tmpl.exists("target") && tmpl["target"].isStr() && tmpl["target"].get_str().size() == 64) {
+            target = UintToArith256(Uint256FromHexOrDie(tmpl["target"].get_str(), "target"));
+        }
+        const bool pool_target = target != block_target;
 
         // Long-poll watcher. getblocktemplate with a longpollid blocks on the
         // node until the tip (or a significant mempool change) invalidates the
@@ -1051,10 +1113,12 @@ try {
         }
 
         uint64_t hashes = 0;
+        uint256 win_hash;
         const auto t0 = std::chrono::steady_clock::now();
         const bool found = MineOnce(block, target, seed,
                                     std::chrono::seconds(budget_seconds),
-                                    num_threads, hashes, abandon.get());
+                                    num_threads, hashes, abandon.get(), &win_hash);
+        const bool is_block = found && UintToArith256(win_hash) <= block_target;
         const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                     std::chrono::steady_clock::now() - t0)
                                     .count();
@@ -1071,8 +1135,8 @@ try {
         }
 
         std::fprintf(stderr,
-                     "  SOLUTION nonce=%u in %lldms (%.1f H/s)\n",
-                     block.nNonce, static_cast<long long>(elapsed_ms), hps);
+                     "  %s nonce=%u in %lldms (%.1f H/s)\n",
+                     is_block ? "SOLUTION" : "SHARE", block.nNonce, static_cast<long long>(elapsed_ms), hps);
 
         const std::string hex = HexBlock(block);
         // submitblock returns null on success and a bare string rejection
@@ -1089,7 +1153,13 @@ try {
             std::fprintf(stderr, "  submitblock rejected: %s\n", reason.c_str());
             continue;
         }
-        std::fprintf(stderr, "  submitblock accepted; new tip at h=%d\n", height);
+        if (!is_block) {
+            // A pool share: it counts towards this miner's pay, but it isn't a block.
+            std::fprintf(stderr, "  share accepted by the pool\n");
+            continue;
+        }
+        std::fprintf(stderr, pool_target ? "  submitblock accepted; block found for the pool at h=%d\n"
+                                         : "  submitblock accepted; new tip at h=%d\n", height);
         ++blocks_found;
         if (max_blocks > 0 && blocks_found >= max_blocks) break;
     }
