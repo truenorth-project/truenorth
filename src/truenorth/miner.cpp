@@ -349,7 +349,7 @@ UniValue RpcCall(const RpcConfig& cfg, const std::string& method, const UniValue
             if (!timed_out && wait_seconds > 0 && std::chrono::steady_clock::now() < deadline) {
                 if (!waiting_notice_printed) {
                     std::fprintf(stderr,
-                                 "truenorth-miner: waiting for truenorthd RPC at %s:%d to accept connections...\n",
+                                 "truenorth-miner: waiting for RPC at %s:%d (truenorthd or a pool) to accept connections...\n",
                                  cfg.host.c_str(), cfg.port);
                     waiting_notice_printed = true;
                 }
@@ -362,8 +362,9 @@ UniValue RpcCall(const RpcConfig& cfg, const std::string& method, const UniValue
                                  std::to_string(cfg.port) + " -- reachable, no answer in time");
             }
             const std::string suffix = wait_seconds > 0 ? " after " + std::to_string(wait_seconds) + "s wait" : "";
-            throw std::runtime_error("could not connect to truenorthd at " + cfg.host + ":" +
-                                     std::to_string(cfg.port) + suffix + " (is the daemon running?)");
+            throw std::runtime_error("could not connect to RPC at " + cfg.host + ":" +
+                                     std::to_string(cfg.port) + suffix +
+                                     " (is truenorthd, or the pool, running? -rpcwaittimeout=<seconds> waits longer)");
         }
         if (response.status == 401) {
             throw std::runtime_error("RPC 401 Unauthorized -- bad -rpcuser/-rpcpassword or stale cookie");
