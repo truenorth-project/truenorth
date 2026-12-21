@@ -137,7 +137,11 @@ cannot compute the key-path one.
 node as in BIP-341's control block. v3's control block has no internal key and
 no parity bit: the opening stands for the key, and nothing is tweaked. Without the
 parity bit, `leaf_version` is a full byte, so odd values are available, unlike
-BIP-341.
+BIP-341. Consensus treats odd and even values alike. TrueNorth Core's wallet
+cannot express an odd one yet: it builds trees with `TaprootBuilder`, which
+requires an even value, the BIP-371 tree field of a PSBT refuses an odd one,
+and a v3 control block is made from a BIP-341 one with the low bit cleared.
+A later leaf version should be even unless that code is changed first.
 
 **Annex.** As in BIP-341 and v2: if the witness has at least two elements and
 the top one starts with `0x50`, it is an annex, removed first and committed in
@@ -282,7 +286,11 @@ v3 keeps a key path (decided 2026-11-28), for these reasons:
   `H` (x-only `0x50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0`),
   or a key derived from it as BIP-341 suggests if the output should not reveal
   that it is script-only: a script-path spend shows the hash of the key, and
-  the hash of `H` is as recognizable as `H`.
+  the hash of `H` is as recognizable as `H`. That hash is
+  `TaggedHash("TrueNorth/QRH/v3/Key", H)`, which is
+  `0x644b94ec50032d29073fcde3f8743f782e7fee2ffd588a164b701514dc9cdb5c`. A
+  script-path opening that carries this value shows that the output's key
+  path cannot be used.
 
 ### No-tree outputs
 
@@ -301,6 +309,14 @@ derivation step. Anyone holding the extended public key can compute the root,
 a watch-only wallet included, so there is nothing new to back up; an observer
 who sees only the spend cannot. It is a tagged hash of its own, so no script
 can be proven against it.
+
+That holds for the extended key, not for one key taken out of it. A private
+key exported alone does not carry the chain code, so the root cannot be
+recomputed from it: `qrh3(KEY)` with that key alone is the raw-key case
+below and describes a different output. A single key of a no-tree output is
+exported and imported with its root, as `rawqrh3(KEY,ROOT)` (see
+[Wallet and descriptor support](#wallet-and-descriptor-support)). A tool
+that sweeps one key needs the root as well, or it will not find the coins.
 
 A key that no derivation step produced has no such chain code and uses
 `0x00…00`, and so gains nothing: a raw public key, and a MuSig2 aggregate
