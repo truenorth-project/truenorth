@@ -1701,10 +1701,57 @@ public:
     // scriptPubKey: OP_3 + push(32) + 32 bytes.
     std::optional<int64_t> ScriptSize() const override { return 1 + 1 + 32; }
 
-    // Key path, as tr() assumes: a signature of up to 65 bytes and the
-    // 66-byte opening, each with its length prefix.
-    std::optional<int64_t> MaxSatisfactionWeight(bool) const override { return 1 + 65 + 1 + 66; }
-    std::optional<int64_t> MaxSatisfactionElems() const override { return 2; }
+    //! Whether the committed key is BIP-341's point H, which nobody can sign
+    //! for: an output with a tree is then spent by script path. The wallet
+    //! sizes a coin from the descriptor it infers for it, which names the
+    //! key itself, so this is the one case that can be told here.
+    bool KeyIsUnspendable() const
+    {
+        const PubkeyProvider& key{*m_pubkey_args.at(0)};
+        if (key.IsBIP32()) return false;
+        const auto pubkey{key.GetRootPubKey()};
+        return pubkey && XOnlyPubKey{*pubkey} == XOnlyPubKey::NUMS_H;
+    }
+
+    // The key path, as tr() assumes: a signature of up to 65 bytes and the
+    // 66-byte opening, each with its length prefix. When the committed key
+    // is H there is no key path, and a script path is assumed: the leaf's
+    // inputs, its script, the control block of 1 + 32 * depth bytes and the
+    // 66-byte opening. The largest leaf is taken, since which one will be
+    // satisfied is not known here, and a leaf of unknown size is left out.
+    // Any other key is assumed able to sign; a wallet that cannot sign with
+    // it and spends through a leaf underestimates, as with tr().
+    std::optional<int64_t> MaxSatisfactionWeight(bool use_max_sig) const override
+    {
+        const int64_t key_path{1 + 65 + 1 + 66};
+        if (m_depths.empty() || !KeyIsUnspendable()) return key_path;
+        std::optional<int64_t> script_path;
+        for (size_t pos = 0; pos < m_depths.size(); ++pos) {
+            const auto sat_size{m_subdescriptor_args[pos]->MaxSatSize(use_max_sig)};
+            const auto script_size{m_subdescriptor_args[pos]->ScriptSize()};
+            if (!sat_size || !script_size) continue;
+            const int64_t control_size{static_cast<int64_t>(truenorth::QRH3_CONTROL_BASE_SIZE + truenorth::QRH3_CONTROL_NODE_SIZE * m_depths[pos])};
+            const int64_t weight{*sat_size +
+                                 static_cast<int64_t>(GetSizeOfCompactSize(*script_size)) + *script_size +
+                                 static_cast<int64_t>(GetSizeOfCompactSize(control_size)) + control_size +
+                                 1 + static_cast<int64_t>(truenorth::QRH3_SCRIPT_PATH_OPENING_SIZE)};
+            if (!script_path || weight > *script_path) script_path = weight;
+        }
+        return script_path.value_or(key_path);
+    }
+    std::optional<int64_t> MaxSatisfactionElems() const override
+    {
+        const int64_t key_path{2};
+        if (m_depths.empty() || !KeyIsUnspendable()) return key_path;
+        // The leaf's inputs, then the script, the control block and the opening.
+        std::optional<int64_t> script_path;
+        for (const auto& leaf : m_subdescriptor_args) {
+            const auto elems{leaf->MaxSatisfactionElems()};
+            if (!elems || !leaf->MaxSatSize(/*use_max_sig=*/true) || !leaf->ScriptSize()) continue;
+            if (!script_path || *elems + 3 > *script_path) script_path = *elems + 3;
+        }
+        return script_path.value_or(key_path);
+    }
 
     std::unique_ptr<DescriptorImpl> Clone() const override
     {
