@@ -38,6 +38,9 @@ Utilities to generate test vectors for the data-driven Bitcoin tests.
 ### [Verify-Binaries](/contrib/verify-binaries) ###
 This script attempts to download and verify the signature file SHA256SUMS.asc from bitcoin.org.
 
+### [P2QRH v3 vector check](/contrib/p2qrh3-check) ###
+An independent check of the P2QRH v3 wallet test vectors. It shares no code with this tree.
+
 Command Line Tools
 ---------------------
 
