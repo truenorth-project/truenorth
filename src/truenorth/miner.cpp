@@ -570,7 +570,7 @@ bool MineOnce(CBlock& block,
     std::atomic<bool> found{false};
     std::atomic<uint64_t> total_hashes{0};
     std::atomic<uint32_t> winning_nonce{0};
-    uint256 winning_hash;                   // written once, by the CAS winner, read after join()
+    uint256 winning_hash; // written once, by the CAS winner, read after join()
 
     // Pre-serialise the block header into 80 bytes. CBlockHeader layout:
     // version(4) + prevhash(32) + merkleroot(32) + time(4) + bits(4) +
@@ -1159,8 +1159,7 @@ try {
             std::fprintf(stderr, "  share accepted by the pool\n");
             continue;
         }
-        std::fprintf(stderr, pool_target ? "  submitblock accepted; block found for the pool at h=%d\n"
-                                         : "  submitblock accepted; new tip at h=%d\n", height);
+        std::fprintf(stderr, pool_target ? "  submitblock accepted; block found for the pool at h=%d\n" : "  submitblock accepted; new tip at h=%d\n", height);
         ++blocks_found;
         if (max_blocks > 0 && blocks_found >= max_blocks) break;
     }
