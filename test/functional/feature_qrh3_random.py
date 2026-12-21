@@ -71,7 +71,7 @@ INACTIVE_SCHEMES = (0x02, 0x03, 0x04)
 SPEND_KEY_PATH = 0x00
 SPEND_SCRIPT_PATH = 0x01
 LEAF_TAPSCRIPT = 0xc0
-HOOK_LEAF_VERSIONS = (0xc2, 0xc4, 0x66, 0x7e)
+HOOK_LEAF_VERSIONS = (0xc1, 0xc2, 0xc4, 0x51, 0x66, 0x7e)   # odd ones too: v3 reads the whole byte, unlike BIP-341
 ANNEX_TAG = 0x50
 # BIP-341's provably unspendable point H, for outputs without a key path (doc/p2qrh-v3.md)
 NUMS = bytes.fromhex("50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0")
@@ -278,6 +278,7 @@ class Spend:
             ("script path: spend_type flipped to key path", body[:-1] + [op[:1] + bytes([SPEND_KEY_PATH]) + op[2:]] + annex, ERR_PROGRAM),
             ("script path: no script or control block", [op] + annex, ERR_SCRIPTPATH_SIZE),
             ("script path: another leaf version", inputs + [script, bytes([random.choice([v for v in (LEAF_TAPSCRIPT,) + HOOK_LEAF_VERSIONS if v != control[0]])]) + control[1:], op] + annex, ERR_ROOT),
+            ("script path: leaf version with the low bit flipped", inputs + [script, bytes([control[0] ^ 1]) + control[1:], op] + annex, ERR_ROOT),
         ]
         if len(control) > 1:
             b.append(("script path: tampered Merkle path", inputs + [script, control[:1] + flip(control[1:]), op] + annex, ERR_ROOT))
