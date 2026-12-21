@@ -82,6 +82,31 @@ jobs:
             README.md \
             TRUENORTH_SPEC.md
 
+  vector-check:
+    name: P2QRH v3 vectors -- independent check
+    # contrib/p2qrh3-check recomputes src/test/data/p2qrh3_wallet_vectors.json
+    # with code that shares nothing with this tree (see its README), so a
+    # change to the file or to its generator is checked by a second
+    # implementation on every run. It needs no build: Python's standard
+    # library only. --self-test changes one value at a time in a copy of the
+    # file and checks that each change is reported, so that "no difference"
+    # cannot come from an empty comparison; it is most of this job's time
+    # (about two minutes).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Recompute the vector file
+        run: python3 -I contrib/p2qrh3-check/verify_p2qrh3_vectors.py
+
+      - name: Check that a changed value is reported
+        run: python3 -I contrib/p2qrh3-check/verify_p2qrh3_vectors.py --self-test
+
   build-and-smoke-test:
     name: Linux x86_64 -- build + regtest smoke test
     # Ubuntu runners are 1x billing; macOS is 10x. "Does the chain build and
