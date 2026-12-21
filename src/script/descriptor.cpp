@@ -1719,6 +1719,10 @@ public:
     // inputs, its script, the control block of 1 + 32 * depth bytes and the
     // 66-byte opening. The largest leaf is taken, since which one will be
     // satisfied is not known here, and a leaf of unknown size is left out.
+    // If no leaf has a known size, the key-path budget is returned even for
+    // H: an underestimate, chosen over no estimate at all, which would leave
+    // the wallet unable to select the coin. Every leaf a descriptor can hold
+    // today has a known size, so that case is not reached.
     // Any other key is assumed able to sign; a wallet that cannot sign with
     // it and spends through a leaf underestimates, as with tr().
     std::optional<int64_t> MaxSatisfactionWeight(bool use_max_sig) const override
