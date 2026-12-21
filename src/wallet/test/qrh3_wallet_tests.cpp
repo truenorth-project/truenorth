@@ -58,6 +58,31 @@ BOOST_AUTO_TEST_CASE(qrh3_outputs_wait_for_activation_on_mainnet)
     }
 }
 
+BOOST_AUTO_TEST_CASE(qrh3_switch_waits_for_activation_on_every_chain)
+{
+    // createwalletdescriptor with qrh_version 3 makes a wallet's receiving
+    // and change addresses v3. Until v3 is active for the next block its
+    // spends are not standard, on a test chain too, so the switch waits
+    // where importing a descriptor or paying to an address does not.
+    const int unset{std::numeric_limits<int>::max()};
+    for (const std::optional<int> tip : {std::optional<int>{}, std::optional<int>{0}, std::optional<int>{1'000'000}}) {
+        BOOST_CHECK(!CanSwitchToQRH3(unset, tip));
+    }
+    BOOST_CHECK(!CanSwitchToQRH3(1000, std::nullopt));
+    BOOST_CHECK(!CanSwitchToQRH3(1000, 998));
+    BOOST_CHECK(CanSwitchToQRH3(1000, 999));
+    BOOST_CHECK(CanSwitchToQRH3(1000, 1000));
+    BOOST_CHECK(CanSwitchToQRH3(0, 0));
+    // No chain has a height today, so no wallet switches by itself yet:
+    // regtest sets one with -testactivationheight=qrh3@<height>.
+    for (const ChainType chain : {ChainType::MAIN, ChainType::TESTNET4, ChainType::REGTEST}) {
+        const auto params{CreateChainParams(*m_node.args, chain)};
+        BOOST_CHECK(!CanSwitchToQRH3(params->GetConsensus().QRH3Height, 1'000'000));
+    }
+    // A test chain still takes an imported descriptor before activation.
+    BOOST_CHECK(CanCreateQRH3Outputs(/*is_test_chain=*/true, unset, 0));
+}
+
 BOOST_AUTO_TEST_CASE(qrh3_wallet_descriptor_path)
 {
     // doc/p2qrh-v3.md "Derivation path": qrh3(KEY) on

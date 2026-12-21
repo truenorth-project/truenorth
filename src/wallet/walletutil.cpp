@@ -117,4 +117,9 @@ bool CanCreateQRH3Outputs(bool is_test_chain, int activation_height, std::option
     return tip_height && *tip_height >= activation_height - 1;
 }
 
+bool CanSwitchToQRH3(int activation_height, std::optional<int> tip_height)
+{
+    return CanCreateQRH3Outputs(/*is_test_chain=*/false, activation_height, tip_height);
+}
+
 } // namespace wallet

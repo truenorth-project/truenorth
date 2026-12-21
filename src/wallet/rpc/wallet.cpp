@@ -761,7 +761,7 @@ static RPCHelpMan createwalletdescriptor()
             {"options", RPCArg::Type::OBJ_NAMED_PARAMS, RPCArg::Optional::OMITTED, "", {
                 {"internal", RPCArg::Type::BOOL, RPCArg::DefaultHint{"Both external and internal will be generated unless this parameter is specified"}, "Whether to only make one descriptor that is internal (if parameter is true) or external (if parameter is false)"},
                 {"hdkey", RPCArg::Type::STR, RPCArg::DefaultHint{"The HD key used by all other active descriptors"}, "The HD key that the wallet knows the private key of, listed using 'gethdkeys', to use for this descriptor's key"},
-                {"qrh_version", RPCArg::Type::NUM, RPCArg::Default{2}, "The P2QRH output version, 2 or 3. Only with the type bech32m-qrh. Version 3 is refused on mainnet until v3 is active"},
+                {"qrh_version", RPCArg::Type::NUM, RPCArg::Default{2}, "The P2QRH output version, 2 or 3. Only with the type bech32m-qrh. Version 3 is refused until v3 is active on the network"},
             }},
         },
         RPCResult{
@@ -814,9 +814,11 @@ static RPCHelpMan createwalletdescriptor()
             LOCK(pwallet->cs_wallet);
             EnsureWalletIsUnlocked(*pwallet);
 
-            // P2QRH v3 outputs are unprotected until v3 activates, so a
-            // mainnet wallet does not make a descriptor for them before then.
-            if (qrh3 && !CanCreateQRH3Outputs(Params().IsTestChain(), Params().GetConsensus().QRH3Height, pwallet->chain().getHeight())) {
+            // Until v3 is active a spend of a v3 output is not standard, on
+            // a test chain too, and on mainnet the output is unprotected. A
+            // wallet whose receiving and change addresses were v3 before then
+            // could not move what it received.
+            if (qrh3 && !CanSwitchToQRH3(Params().GetConsensus().QRH3Height, pwallet->chain().getHeight())) {
                 throw JSONRPCError(RPC_WALLET_ERROR, "P2QRH v3 is not active on this network. A descriptor for v3 outputs cannot be created before it activates");
             }
 

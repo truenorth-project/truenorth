@@ -453,8 +453,14 @@ on any chain where a height is set.
   [Derivation path](#derivation-path), account 0, from the wallet's own HD
   key, and makes them the active ones for `bech32m-qrh`. No key leaves the
   wallet. The `qrh()` descriptors stay in it, so v2 coins remain spendable
-  and are spent together with v3 ones. On mainnet this is refused until v3
-  is active, as importing such a descriptor is.
+  and are spent together with v3 ones. It is refused until v3 is active for
+  the next block, on every chain: before that a v3 spend is not standard, so
+  a wallet whose receiving and change addresses were already v3 could not
+  move what it received. (Importing a `qrh3()` descriptor is refused before
+  activation on mainnet only; on a test chain that is left to whoever does
+  it.) A wallet restored from a backup made before the move makes the same
+  descriptors again, but they date from when they are made: run
+  `rescanblockchain` to find coins received before.
 - A wallet refuses to import a descriptor for v3 outputs, and to pay to a v3
   address, on mainnet until v3 is active for the next block
   (see [No mainnet use before activation](#no-mainnet-use-before-activation)).

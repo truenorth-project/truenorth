@@ -8,7 +8,8 @@ A wallet makes the descriptors of its P2QRH v3 outputs from its own HD key,
 on the path m/89h/<coin_type>/0h. A wallet built on the key of the test
 vectors must then hand out the outputs the vector file lists. The new
 descriptors become the active ones for bech32m-qrh, the v2 descriptors stay,
-and coins of both versions are spent together.
+and coins of both versions are spent together. Before v3 is active the move
+is refused, on a test chain too: the wallet could not spend what it received.
 """
 
 import json
@@ -45,8 +46,9 @@ def with_version_of(key, model):
 
 class WalletQRH3CreateDescriptorTest(BitcoinTestFramework):
     def set_test_params(self):
-        self.num_nodes = 1
-        self.extra_args = [[f"-testactivationheight=qrh3@{ACTIVATION_HEIGHT}"]]
+        # node1 has no height for v3, as testnet4 has none today.
+        self.num_nodes = 2
+        self.extra_args = [[f"-testactivationheight=qrh3@{ACTIVATION_HEIGHT}"], []]
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
@@ -66,6 +68,29 @@ class WalletQRH3CreateDescriptorTest(BitcoinTestFramework):
     def run_test(self):
         node = self.nodes[0]
         funder = node.get_wallet_rpc(self.default_wallet_name)
+
+        self.log.info("Before v3 is active a wallet does not move to it, on a test chain either")
+        # Its v3 spends would not be standard, so what it received, change
+        # included, would be stuck.
+        not_active = "P2QRH v3 is not active on this network. A descriptor for v3 outputs cannot be created before it activates"
+        node.createwallet(wallet_name="early")
+        early = node.get_wallet_rpc("early")
+        assert_equal(node.getdeploymentinfo()["deployments"]["qrh3"]["active"], False)
+        assert_raises_rpc_error(-4, not_active, early.createwalletdescriptor, "bech32m-qrh", {"qrh_version": 3})
+        # One block short of the tip from which the next block is under the v3 rules.
+        self.generate(node, ACTIVATION_HEIGHT - 2 - node.getblockcount())
+        assert_raises_rpc_error(-4, not_active, early.createwalletdescriptor, "bech32m-qrh", {"qrh_version": 3})
+        assert not any(d["desc"].startswith("qrh3(") for d in early.listdescriptors()["descriptors"])
+        assert_equal(self.version_of(early, early.getnewaddress()), 2)
+        self.generate(node, 1)
+        assert_equal(node.getdeploymentinfo()["deployments"]["qrh3"]["active"], True)
+        self.check_descriptors(early.createwalletdescriptor("bech32m-qrh", {"qrh_version": 3})["descs"], [0, 1])
+        assert_equal(self.version_of(early, early.getnewaddress()), 3)
+
+        self.log.info("A chain with no height for v3 never allows it")
+        assert "qrh3" not in self.nodes[1].getdeploymentinfo()["deployments"]
+        self.nodes[1].createwallet(wallet_name="noheight")
+        assert_raises_rpc_error(-4, not_active, self.nodes[1].get_wallet_rpc("noheight").createwalletdescriptor, "bech32m-qrh", {"qrh_version": 3})
 
         self.log.info("A wallet on the key of the test vectors makes the outputs the vectors list")
         with open(os.path.join(self.config["environment"]["SRCDIR"], VECTORS), encoding="utf-8") as f:
@@ -153,8 +178,6 @@ class WalletQRH3CreateDescriptorTest(BitcoinTestFramework):
         funder.sendtoaddress(v2_address, 1)
         funder.sendtoaddress(v3_address, 1)
         self.generate(node, 1)
-        self.generate(node, ACTIVATION_HEIGHT - 1 - node.getblockcount())
-        assert_equal(node.getdeploymentinfo()["deployments"]["qrh3"]["active"], True)
         destination = funder.getnewaddress()
         txid = own.sendtoaddress(address=destination, amount=1.5, fee_rate=FEE_RATE)
         tx = node.getrawtransaction(txid, True)
@@ -170,6 +193,7 @@ class WalletQRH3CreateDescriptorTest(BitcoinTestFramework):
 
         self.log.info("The wallet is still on v3 after a restart, and spends its v3 change")
         self.restart_node(0)
+        self.connect_nodes(0, 1)
         node.loadwallet("own")
         own = node.get_wallet_rpc("own")
         assert_equal(self.version_of(own, own.getnewaddress()), 3)

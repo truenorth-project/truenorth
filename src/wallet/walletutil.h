@@ -114,6 +114,14 @@ WalletDescriptor GenerateQRH3WalletDescriptor(const CExtPubKey& master_key, bool
  *  @param[in] activation_height  The chain's QRH3Height.
  *  @param[in] tip_height         Height of the chain tip, if there is one. */
 bool CanCreateQRH3Outputs(bool is_test_chain, int activation_height, std::optional<int> tip_height);
+
+/** Whether a wallet may make the P2QRH v3 descriptors of its own HD key its
+ *  active ones (createwalletdescriptor with qrh_version 3). Its receiving and
+ *  change addresses are v3 from then on, and until v3 is active for the next
+ *  block a spend of a v3 output is not standard on any chain: the coins it
+ *  received, change included, could not be moved. So this waits for
+ *  activation on test chains as well, where CanCreateQRH3Outputs does not. */
+bool CanSwitchToQRH3(int activation_height, std::optional<int> tip_height);
 } // namespace wallet
 
 #endif // BITCOIN_WALLET_WALLETUTIL_H
