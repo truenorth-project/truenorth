@@ -262,7 +262,7 @@ class Spend:
                  [sign(out.privkey, tx, spent, i, self.hashtype, scriptpath=True, leaf_script=CScript([OP_1]), annex=self.annex)] + body[1:] + annex, ERR_SIG),
                 ("key path: spend_type flipped to script path", [sig, op[:1] + bytes([SPEND_SCRIPT_PATH]) + op[2:]] + annex, ERR_PROGRAM),
                 ("key path: unknown spend_type", [sig, op[:1] + bytes([random.randint(2, 255)]) + op[2:]] + annex, ERR_SPEND_TYPE),
-                ("key path: key of the wrong size", [sig, op + b"\x00"] + annex, ERR_PROGRAM),
+                ("key path: opening one byte too long", [sig, op + b"\x00"] + annex, ERR_PROGRAM),
                 ("key path: extra element", [random.randbytes(random.randint(0, 40)), sig, op] + annex, ERR_KEYPATH_SIZE),
             ]
             if len(tx.vin) > 1:
@@ -274,7 +274,7 @@ class Spend:
         inputs, script, control = body[:-3], body[-3], body[-2]
         b += [
             ("script path: control block one byte too long", inputs + [script, control + b"\x00", op] + annex, ERR_CONTROL),
-            ("script path: the key instead of its hash", body[:-1] + [op[:34] + out.key] + annex if out.key != NUMS else None, ERR_PROGRAM),
+            ("script path: the key instead of its hash", body[:-1] + [op[:34] + out.key] + annex, ERR_PROGRAM),
             ("script path: spend_type flipped to key path", body[:-1] + [op[:1] + bytes([SPEND_KEY_PATH]) + op[2:]] + annex, ERR_PROGRAM),
             ("script path: no script or control block", [op] + annex, ERR_SCRIPTPATH_SIZE),
             ("script path: another leaf version", inputs + [script, bytes([random.choice([v for v in (LEAF_TAPSCRIPT,) + HOOK_LEAF_VERSIONS if v != control[0]])]) + control[1:], op] + annex, ERR_ROOT),
@@ -294,7 +294,7 @@ class Spend:
                           self.leaf.inputs(tx, spent, i, self.hashtype, annex=self.annex, keypath_msg=True) + [script, control, op] + annex, ERR_SIG))
         if self.leaf.kind == "hashlock":
             b.append(("script path: wrong preimage", [inputs[0], flip(inputs[1])] + [script, control, op] + annex, ERR_EQUALVERIFY))
-        return [x for x in b if x[1] is not None]
+        return b
 
 
 class QRH3RandomTest(BitcoinTestFramework):
@@ -350,7 +350,7 @@ class QRH3RandomTest(BitcoinTestFramework):
                     bad_hex = tx.serialize().hex()
                     result = node.testmempoolaccept([bad_hex])[0]
                     assert not result["allowed"], f"mempool accepted a broken spend: {name} ({s.kind()})"
-                    assert_raises_rpc_error(-25, err, lambda: self.mine(bad_hex))
+                    assert_raises_rpc_error(-25, f"({err})", lambda: self.mine(bad_hex))   # exact: "Invalid Schnorr signature" starts other errors
                     broken += 1
 
             # the valid transaction: standard ones through the mempool, the rest only in a block
