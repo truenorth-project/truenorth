@@ -20,9 +20,9 @@
 // share target easier than the block's ("target"). The miner then mines that
 // coinbase unchanged (the pool makes each one unique) and submits every hash
 // that meets the target; only those that also meet the block's bits are
-// blocks. A pool that serves getblocktemplate/submitblock/getblockhash, such
-// as NorthP2Pool, is used by pointing -rpchost/-rpcport at it, with the
-// login it asks for (NorthP2Pool: -rpcuser=<your address>). A template from
+// blocks. A pool that serves getblocktemplate, submitblock and getblockhash
+// is used by pointing -rpchost/-rpcport at it, with the login its own
+// documentation gives (-rpcuser/-rpcpassword). A template from
 // truenorthd carries neither field (its "target" is the block's own), so solo
 // mining is unchanged.
 //
@@ -54,7 +54,8 @@
 //   truenorth-miner -benchmark=1 -threads=N [-budgetseconds=N]
 //                   [-mode=auto|light|fast]
 //
-// -datadir is required (miner reads the cookie file there).
+// -datadir is required unless -rpcpassword is given (without a login, the
+// miner reads the node's cookie file there).
 // -cli=<path> is deprecated (was used for the shell-out design); the
 //   flag is still accepted but ignored, with a warning at startup.
 
@@ -480,7 +481,6 @@ CBlock AssembleBlock(const UniValue& tmpl, const CScript& pay, uint64_t extranon
     block.nNonce = 0;
 
     const int height = tmpl["height"].getInt<int>();
-    const CAmount cbvalue = static_cast<CAmount>(tmpl["coinbasevalue"].getInt<int64_t>());
     // Presence of default_witness_commitment in the template is our signal
     // that SegWit is active on this chain; on a pre-SegWit chain the field
     // is absent and no commitment vout is needed.
@@ -502,6 +502,9 @@ CBlock AssembleBlock(const UniValue& tmpl, const CScript& pay, uint64_t extranon
         // Build coinbase with a zero-hash commitment placeholder (if SegWit
         // active); we patch it once we know the witness merkle root over the
         // final tx set.
+        // BIP 22 lets a template with a coinbasetxn leave coinbasevalue out,
+        // so it is read only here.
+        const CAmount cbvalue = static_cast<CAmount>(tmpl["coinbasevalue"].getInt<int64_t>());
         CMutableTransaction cb = BuildCoinbase(height, cbvalue, pay,
                                                /*add_witness_commitment_placeholder=*/segwit_active,
                                                extranonce);
@@ -766,15 +769,16 @@ std::string ChainDataSubdir(ChainType c)
     return "";
 }
 
-// Resolve the cookie file path: <datadir>/<chain-subdir>/.cookie.
-// -datadir is required (miner won't guess a platform default -- the
+// Resolve the cookie file path: <datadir>/<chain-subdir>/.cookie. Only
+// needed without -rpcpassword. -datadir is then required (miner won't guess
+// a platform default -- the
 // cookie is read at startup and we want a loud failure over silent
 // fallback if the operator forgot to point us at their node's data
 // directory).
 std::string ResolveCookiePath(const std::string& datadir, ChainType chain)
 {
     if (datadir.empty()) {
-        Die("-datadir=<path> required (miner needs it to locate the RPC cookie file)");
+        Die("-datadir=<path> required to find the node's RPC cookie file, or give -rpcuser and -rpcpassword");
     }
     std::filesystem::path base(datadir);
     const std::string sub = ChainDataSubdir(chain);
@@ -970,13 +974,14 @@ try {
 
     // Resolve RPC endpoint. Port defaults to chain's RPC port (via
     // BaseParams, which was just selected). Cookie file resolved from
-    // -datadir. rpcuser/rpcpassword override the cookie if given.
+    // -datadir, and only needed without a password: mining on a pool or a
+    // remote node, there is no local data directory.
     RpcConfig cfg;
     cfg.host = rpchost;
     cfg.port = rpcport.empty() ? BaseParams().RPCPort() : std::stoi(rpcport);
     cfg.user = rpcuser;
     cfg.password = rpcpassword;
-    cfg.cookie_path = ResolveCookiePath(datadir, chain);
+    if (rpcpassword.empty()) cfg.cookie_path = ResolveCookiePath(datadir, chain);
     cfg.rpc_wait_timeout_seconds = rpc_wait_timeout_seconds;
 
     std::fprintf(stderr,
@@ -1029,12 +1034,12 @@ try {
         const uint256 seed = SeedKeyForNextHeight(cfg, height);
 
         std::fprintf(stderr,
-                     "[h=%d] prev=%s bits=%s seed=%s coinbasevalue=%lld\n",
+                     "[h=%d] prev=%s bits=%s seed=%s coinbasevalue=%s\n",
                      height,
                      tmpl["previousblockhash"].get_str().substr(0, 12).c_str(),
                      tmpl["bits"].get_str().c_str(),
                      seed.GetHex().substr(0, 12).c_str(),
-                     static_cast<long long>(tmpl["coinbasevalue"].getInt<int64_t>()));
+                     tmpl.exists("coinbasevalue") ? std::to_string(tmpl["coinbasevalue"].getInt<int64_t>()).c_str() : "(pool's coinbase)");
 
         CBlock block = AssembleBlock(tmpl, pay, extranonce++);
         arith_uint256 block_target;
@@ -1043,8 +1048,11 @@ try {
         // gives the block's own target; a pool gives its easier share target,
         // and only hashes that also meet block_target are blocks.
         arith_uint256 target = block_target;
+        // Only an easier target is taken: with a harder one, valid blocks
+        // would be thrown away.
         if (tmpl.exists("target") && tmpl["target"].isStr() && tmpl["target"].get_str().size() == 64) {
-            target = UintToArith256(Uint256FromHexOrDie(tmpl["target"].get_str(), "target"));
+            const arith_uint256 share_target{UintToArith256(Uint256FromHexOrDie(tmpl["target"].get_str(), "target"))};
+            if (share_target > block_target) target = share_target;
         }
         const bool pool_target = target != block_target;
 
