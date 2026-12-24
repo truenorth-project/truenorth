@@ -433,6 +433,9 @@ does not know it carries it along.
 | input | `0x01` | `PSBT_IN_QRH3_LEAF_SCRIPT` | a control block | a leaf script |
 | output | `0x00` | `PSBT_OUT_QRH3_OPENING` | none | the key-path opening of the output created |
 
+Input subtype `0x02` and output subtype `0x01` are v2's key field
+([`doc/p2qrh.md`](p2qrh.md#psbt)).
+
 The key of an opening field is the 12 bytes
 `fc 09 74 72 75 65 6e 6f 72 74 68 00`. The key of a leaf script field is
 `fc 09 74 72 75 65 6e 6f 72 74 68 01` followed by the control block.
