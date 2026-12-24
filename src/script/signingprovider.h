@@ -13,6 +13,7 @@
 #include <script/keyorigin.h>
 #include <script/script.h>
 #include <sync.h>
+#include <truenorth/qrh.h>
 
 struct ShortestVectorFirstComparator
 {
@@ -50,6 +51,19 @@ struct QRHSpendData
     XOnlyPubKey internal_key;
     /** Merkle root of the script tree (32 bytes of zeros for key-path only). */
     uint256 script_root;
+
+    /** The on-chain program: the commitment to scheme_id, internal_key and
+     *  script_root. */
+    uint256 Commitment() const;
+
+    /** scheme_id || key: the value of the P2QRH v2 key field of a PSBT
+     *  (doc/p2qrh.md, "PSBT"). */
+    std::vector<unsigned char> KeyField() const;
+
+    /** The scheme and key of such a field, for a scheme whose keys this
+     *  structure holds (QRH_SCHEME_SCHNORR), with the zero script root every
+     *  v2 output has. std::nullopt for any other scheme or size. */
+    static std::optional<QRHSpendData> FromKeyField(std::span<const unsigned char> field);
 };
 
 /** Utility class to construct Taproot outputs from internal key and script tree. */
@@ -173,11 +187,25 @@ struct QRH3SpendData {
      *  script_root || key_data, where key_data is pubkey on the key path and
      *  its hash on the script path. */
     std::vector<unsigned char> Opening(uint8_t spend_type) const;
+
+    /** The scheme, script root and key of a key-path opening, for a scheme
+     *  whose keys this structure holds (QRH_SCHEME_SCHNORR). The tree is not
+     *  set. std::nullopt for any other scheme, and for anything that is not
+     *  such a key-path opening. */
+    static std::optional<QRH3SpendData> FromKeyPathOpening(std::span<const unsigned char> opening);
 };
 
 /** Convert a BIP-341 control block (leaf version and parity, internal key,
  *  path) to a P2QRH v3 control block (leaf version, path). */
 std::vector<unsigned char> QRH3ControlBlock(std::span<const unsigned char> taproot_control);
+
+/** Whether a P2QRH v3 control block may have this size: a leaf version and
+ *  up to 128 path elements of 32 bytes. */
+constexpr bool IsValidQRH3ControlBlockSize(size_t size)
+{
+    return size >= truenorth::QRH3_CONTROL_BASE_SIZE && size <= truenorth::QRH3_CONTROL_MAX_SIZE &&
+           (size - truenorth::QRH3_CONTROL_BASE_SIZE) % truenorth::QRH3_CONTROL_NODE_SIZE == 0;
+}
 
 /** Given a TaprootSpendData and the output key, reconstruct its script tree.
  *

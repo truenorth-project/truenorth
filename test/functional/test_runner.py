@@ -131,6 +131,8 @@ BASE_SCRIPTS = [
     'wallet_taproot.py',
     'wallet_qrh3.py',
     'wallet_qrh3_mainnet.py',
+    'wallet_qrh3_psbt.py',
+    'wallet_qrh_psbt.py',
     'feature_bip68_sequence.py',
     'rpc_packages.py',
     'rpc_bind.py --ipv4',
