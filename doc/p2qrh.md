@@ -135,18 +135,19 @@ an empty witness and a bad signature.
 |-----------|-----------------------------|---------|---------|-------------------------------|
 | `0x00`    | RESERVED                    | —       | —       | Never valid                   |
 | `0x01`    | secp256k1 Schnorr (BIP-340) | 32 B    | 64 B    | Active at launch              |
-| `0x02`    | ML-DSA-44                   | ~1.3 KB | ~2.4 KB | Reserved (invalid in v2)      |
-| `0x03`    | Falcon-512                  | ~900 B  | ~650 B  | Reserved (invalid in v2)      |
-| `0x04`    | SLH-DSA-128s                | 32 B    | ~8 KB   | Reserved (invalid in v2)      |
-| `0x05-0x4F` | Reserved for future schemes | —     | —       | —                             |
 | `0x50`    | Unusable (annex tag)        | —       | —       | Never assigned                |
-| `0x51-0xFE` | Reserved for future schemes | —     | —       | —                             |
-| `0xFF`    | INVALID (sentinel)          | —       | —       | Reject at consensus           |
+| `0xA0-0xA7` | Kept for schemes added in v3 | —    | —       | Invalid in v2                 |
+| `0xFF`    | INVALID (sentinel)          | —       | —       | Never valid                   |
+| every other value | none                | —       | —       | Never valid                   |
 
 In witness v2, `scheme_id=0x01` is the only accepted value at consensus, and
 any other value fails validation permanently: making one valid would be a hard
-fork. The registry keeps its numbering for the v3 output type, where new
-schemes are to be added by soft fork.
+fork. New schemes are to be added by soft fork in the v3 output type, which
+keeps `0xA0` to `0xA7` for them and fails every other inactive value
+([`doc/p2qrh-v3.md`](p2qrh-v3.md#scheme-registry)). Earlier versions of this
+table listed `0x02` to `0x04` for ML-DSA-44, Falcon-512 and SLH-DSA-128s.
+Those numbers were never valid and are not used: no post-quantum scheme has a
+number until one is activated.
 
 ## Signature aggregation
 
@@ -222,11 +223,12 @@ BIP-141, which is what makes adding it a soft fork. Its specification is
 
 - **Key path and script path**, reusing BIP-341/342 (tapscript) rather than
   new interpreter logic.
-- **Upgrade hooks.** An unknown `scheme_id`, or an unknown leaf version,
+- **Upgrade hooks.** A `scheme_id` or a leaf version kept for upgrades
   succeeds once the commitment (and, for a script path, the Merkle proof)
   checks out, as Taproot treats unknown leaf versions. Later schemes are then
-  soft forks. The commitment binds `scheme_id`, pubkey and `script_root`, so
-  an existing output cannot be spent through any other scheme or tree.
+  soft forks. Every other unknown value fails. The commitment binds
+  `scheme_id`, pubkey and `script_root`, so an existing output cannot be spent
+  through any other scheme or tree.
 - **Its own domain separation tag**, so the same key never yields related
   v2 and v3 commitments.
 - **No mainnet use before activation.** Until v3 activates, consensus does not

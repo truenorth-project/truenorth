@@ -16,12 +16,15 @@ spent two ways:
   (BIP-342), with a Merkle proof that it belongs to the tree (BIP-341). A
   script-path spend reveals only a hash of the committed key, never the key.
 
-And it can be extended without a hard fork. An inactive `scheme_id` or an
-unknown leaf version succeeds once the commitment and, for a script path, the
-Merkle proof check out, the way Taproot treats unknown leaf versions. Both are
-committed in the output, so only its owner can choose them. Consensus can then
-give each of them a meaning later by soft fork, and policy refuses them until it
-does.
+And it can be extended without a hard fork. Eight `scheme_id` values and seven
+leaf versions are kept for upgrades. A spend through one of them succeeds once
+the commitment and, for a script path, the Merkle proof check out, the way
+Taproot treats unknown leaf versions. Both are committed in the output, so
+only its owner can choose them. Consensus can then give each of them a meaning
+later by soft fork, and policy refuses them until it does. Every other
+inactive `scheme_id` and every other leaf version fails, so that an output
+committed to a wrong value by mistake is locked, and is not open to whoever
+knows its opening.
 
 v2 is unchanged and stays valid permanently.
 
@@ -136,12 +139,13 @@ cannot compute the key-path one.
 `path` is the Merkle path from the script's leaf to `script_root`, each 32-byte
 node as in BIP-341's control block. v3's control block has no internal key and
 no parity bit: the opening stands for the key, and nothing is tweaked. Without the
-parity bit, `leaf_version` is a full byte, so odd values are available, unlike
-BIP-341. Consensus treats odd and even values alike. TrueNorth Core's wallet
-cannot express an odd one yet: it builds trees with `TaprootBuilder`, which
-requires an even value, the BIP-371 tree field of a PSBT refuses an odd one,
-and a v3 control block is made from a BIP-341 one with the low bit cleared.
-A later leaf version should be even unless that code is changed first.
+parity bit, `leaf_version` is a full byte: the leaf hash takes all eight bits,
+and a leaf under `0xc1` is not the leaf under `0xc0`. Tapscript is `0xc0`, the
+leaf versions kept for upgrades are even (step 7.4), and every other value
+fails, `0xc1` included. Even values are also all that TrueNorth Core's wallet
+expresses: it builds trees with `TaprootBuilder`, which requires an even
+value, the BIP-371 tree field of a PSBT refuses an odd one, and a v3 control
+block is made from a BIP-341 one with the low bit cleared.
 
 **Annex.** As in BIP-341 and v2: if the witness has at least two elements and
 the top one starts with `0x50`, it is an annex, removed first and committed in
@@ -161,7 +165,9 @@ activation, and for programs of other lengths, any spend is valid at consensus.
    32 bytes and is `key_hash`. Otherwise `key_hash` is
    `TaggedHash("TrueNorth/QRH/v3/Key", key_data)`. Recompute the commitment
    from `scheme_id`, `script_root` and `key_hash`. It must equal the program.
-4. **Hook:** if `scheme_id` is not an active scheme, succeed.
+4. If `scheme_id` is not an active scheme:
+   1. It must be one of the values kept for upgrades, `0xa0` to `0xa7`.
+   2. **Hook:** succeed.
 5. `spend_type` must be `0x00` or `0x01`.
 6. **Key path** (`spend_type = 0x00`):
    1. `key_data` is the public key and must have the scheme's key size. For
@@ -179,17 +185,26 @@ activation, and for programs of other lengths, any spend is valid at consensus.
       compact_size(len(script)) || script)` and fold the path into it with
       `TapBranch` exactly as BIP-341 does. The result must equal
       `script_root`.
-   4. **Hook:** if `leaf_version` is not `0xc0`, succeed.
+   4. If `leaf_version` is not `0xc0`:
+      1. It must be one of the values kept for upgrades, the even values
+         `0xc2` to `0xce`.
+      2. **Hook:** succeed.
    5. Execute the script as tapscript (BIP-342) with the remaining elements as
       its initial stack, including BIP-342's `OP_SUCCESSx`, unknown public key
       types and validation weight budget. The budget is 50 plus the serialized
       size of the whole witness, opening and annex included.
 
-Steps 2, 3, 5 and 7.1 to 7.3 can only fail. Steps 2 and 3 run before every
-hook, and 7.1 to 7.3 before the leaf-version hook: nothing succeeds without
-opening the output's own commitment, and for a script path without proving the
-script is in its tree. Steps 6 and 7.5 fail or succeed on the rules of an
-active scheme.
+Steps 2, 3, 4.1, 5, 7.1 to 7.3 and 7.4.1 can only fail. Steps 2 and 3 run
+before every hook, and 7.1 to 7.3 before the leaf-version hook: nothing
+succeeds without opening the output's own commitment, and for a script path
+without proving the script is in its tree. Steps 6 and 7.5 fail or succeed on
+the rules of an active scheme.
+
+An output committed to a `scheme_id` that step 4.1 refuses can never be spent.
+A leaf whose version step 7.4.1 refuses can never be spent either; the
+output's other leaves and its key path are not affected. See
+[Rationale](#rationale) for why these values fail and how the kept ones were
+chosen.
 
 Every hook fires only on a value the output committed to: `scheme_id` is in
 the commitment, and `leaf_version` is in the leaf hash that the Merkle proof
@@ -219,11 +234,13 @@ New errors, in the style of v2's:
 | `QRH3_OPENING_SIZE`         | Opening shorter than 34 bytes, or a script-path opening that is not 66 bytes |
 | `QRH3_SPEND_TYPE`           | `spend_type` other than `0x00` or `0x01` for an active scheme |
 | `WITNESS_PROGRAM_MISMATCH`  | Commitment does not match the program                       |
+| `QRH_SCHEME_UNKNOWN`        | `scheme_id` is neither active nor kept for upgrades         |
 | `QRH3_KEYPATH_WITNESS_SIZE` | Key path: anything but exactly one element under the opening |
 | `QRH_PUBKEY_SIZE`           | Key path: public key has the wrong size for its scheme      |
 | `QRH3_SCRIPTPATH_WITNESS_SIZE` | Script path: fewer than two elements under the opening   |
 | `TAPROOT_WRONG_CONTROL_SIZE`| Control block size is not `1 + 32·m`, `m ≤ 128`             |
 | `QRH3_SCRIPT_ROOT_MISMATCH` | Merkle path does not lead to `script_root`                  |
+| `QRH3_LEAF_VERSION`         | Leaf version is neither `0xc0` nor kept for upgrades        |
 
 Signature and script execution errors are BIP-340/341/342's.
 
@@ -248,24 +265,24 @@ into it.
 
 ## Scheme registry
 
-v3 shares v2's numbering:
+| scheme_id         | Scheme                       | v3 status at activation                  |
+|-------------------|------------------------------|------------------------------------------|
+| `0x01`            | secp256k1 Schnorr (BIP-340)  | **active**                               |
+| `0xa0`–`0xa7`     | none assigned                | kept for schemes a soft fork adds: hooks |
+| every other value | none                         | fails                                    |
 
-| scheme_id   | Scheme                       | v3 status at activation        |
-|-------------|------------------------------|--------------------------------|
-| `0x00`      | reserved                     | never assigned                 |
-| `0x01`      | secp256k1 Schnorr (BIP-340)  | **active**                     |
-| `0x02`      | ML-DSA-44                    | reserved for a future soft fork |
-| `0x03`      | Falcon-512                   | reserved for a future soft fork |
-| `0x04`      | SLH-DSA-128s                 | reserved for a future soft fork |
-| `0x05–0xFE` | unassigned                   |                                |
-| `0x50`      | (annex tag)                  | never assigned                 |
-| `0xFF`      | sentinel                     | never assigned                 |
+A `scheme_id` kept for upgrades succeeds at consensus once its commitment
+checks out (step 4) and is refused by policy. Activating a scheme later is a
+soft fork: it gives the scheme one of these eight values and replaces
+"succeed" with that scheme's rules, which are its key size, its key-path
+signature check and its signature message. Its script path is tapscript, as
+for every active scheme.
 
-An inactive `scheme_id` succeeds at consensus once its commitment checks out
-(step 4) and is refused by policy. Activating a scheme later is a soft fork:
-it replaces "succeed" with that scheme's rules, which are its key size, its
-key-path signature check and its signature message. Its script path is
-tapscript, as for every active scheme.
+No post-quantum scheme has a number yet. Which scheme comes first is decided
+when one is activated, and it takes the lowest free value. v2's registry
+listed `0x02` to `0x04` for ML-DSA-44, Falcon-512 and SLH-DSA-128s; those
+values were never valid in v2 and fail in v3. `0x00`, the annex tag `0x50` and
+`0xff` are never assigned, as in v2.
 
 ## Key path or not
 
@@ -333,8 +350,8 @@ of the commitment, so no participant can hide a script tree.
 
 Policy refuses, until a soft fork gives them a meaning:
 
-- a v3 spend with an inactive `scheme_id` or a `leaf_version` other than
-  `0xc0`;
+- a v3 spend through an upgrade hook, that is with a `scheme_id` or a
+  `leaf_version` kept for upgrades;
 - any annex;
 - v3 programs other than 32 bytes, as for every upgradable witness program;
 - before activation, any v3 spend.
@@ -352,17 +369,20 @@ are valid both with and without v3.
 
 For each rule, what a later soft fork can add on top of it. A rule that fails
 on every unknown case closes that door; one that leaves unknown cases valid at
-consensus and refused by policy keeps it open.
+consensus and refused by policy keeps it open. The values kept for upgrades
+are a fixed supply, eight schemes and seven script languages. A scheme or a
+language can version itself inside its own rules, so the last value need not
+be the last upgrade.
 
 | Rule | Unknown cases at consensus | What a soft fork can add |
 |------|----------------------------|--------------------------|
 | Program length 32 | other lengths: succeed | new output types in v3 |
 | Opening at least 34 bytes, commitment matches | fail | nothing: this is the security of every hook |
-| `scheme_id` | inactive: succeed | new signature schemes (post-quantum), each with its own key encoding and sighash, for both spend types |
+| `scheme_id` | inactive, `0xa0` to `0xa7`: succeed; any other inactive value: fail | eight new signature schemes (post-quantum), each with its own key encoding and sighash, for both spend types |
 | `spend_type` | other than `0x00`/`0x01`, for an active scheme: fail | nothing: it is not committed, so a hook on it would let anyone who saw the opening spend. A new scheme defines its own rules from step 5 on |
 | Key path, scheme `0x01` | none: one BIP-340 signature | nothing (as Taproot's key path); add a new scheme instead |
 | Control block size and Merkle proof | fail | nothing: this is the security of the leaf-version hook |
-| `leaf_version` | other than `0xc0`: succeed | new script languages |
+| `leaf_version` | even, `0xc2` to `0xce`: succeed; any other value than `0xc0`: fail | seven new script languages |
 | Tapscript (`0xc0`) | `OP_SUCCESSx`, unknown key types: succeed | new opcodes, as in Taproot, and new key types whose signatures fit the 520-byte element limit, which no NIST post-quantum signature does; those need an `OP_SUCCESSx` opcode or a new leaf version |
 | Annex | accepted, committed in the sighash | new per-input data |
 
@@ -455,8 +475,11 @@ v3 needs to match, in the format of the v2 vectors
   the final transaction;
 - witnesses consensus must reject on either path, with the script error for
   each;
-- spends through the two upgrade hooks, which consensus accepts and policy
-  refuses.
+- outputs committed to a `scheme_id` or a leaf version that has no rules:
+  through the values kept for upgrades, which consensus accepts and policy
+  refuses, and through the values next to them and the likeliest mistakes
+  (`0x00`, `0x02`, `0xff`, leaf version `0xc1`), which consensus refuses
+  although the opening and the proof are right.
 
 Signatures use 32 zero bytes as BIP-340 `aux_rand`, as TrueNorth Core does, so
 a wallet that does the same reproduces them byte for byte.
@@ -473,9 +496,12 @@ Tests:
   commitment preimage).
 - Wrong pubkey, wrong `script_root`, wrong Merkle path, wrong tag, and a v2
   commitment presented as v3 each fail.
-- An inactive `scheme_id` and an unknown leaf version with a matching
-  commitment (and proof) succeed under consensus rules and are refused by
-  policy.
+- An inactive `scheme_id` and an unknown leaf version kept for upgrades, with
+  a matching commitment (and proof), succeed under consensus rules and are
+  refused by policy. Every other inactive `scheme_id` and every other leaf
+  version fails with a matching commitment and proof: all 256 values of each
+  are tried. A leaf that fails this way leaves the output's key path and its
+  other leaves spendable.
 - For an active scheme, a witness made of a revealed opening alone fails with
   every `spend_type` value, and so does any unknown `spend_type` whatever lies
   beneath the opening: knowing an output's opening is never enough to spend it.
@@ -512,6 +538,26 @@ output, not what the output is. The same output can be spent by key path or
 script path. Because it is not committed, it cannot carry a hook: an unknown
 value fails. New ways to spend come with a new `scheme_id` or leaf version,
 both of which the owner commits to.
+
+**Few upgrade values, away from every other constant.** A hook is a spend
+without a signature. If a wallet commits to a wrong `scheme_id`, or builds a
+leaf under a wrong version, and that value is a hook, then anyone who knows
+the opening and can get a transaction mined takes the coins: a cosigner, a
+watch-only server, or whoever receives the wallet's own attempt to spend.
+Nothing warns the owner first: a leaf under a wrong version sits unused while
+the rest of the output spends normally. If the value fails, the coins are
+locked and nobody else can take them. So only a few values are hooks, and
+none of them is a value a mistake is likely to produce. Every byte that means
+something else in this protocol fails as a `scheme_id`: `0x00`, the witness
+versions `0x02` and `0x03` (also the first byte of a compressed public key),
+the other point prefixes `0x04` to `0x07`, the annex tag `0x50`, the leaf
+versions, and `0xff`. `0xa0` to `0xa7` are none of these. As a leaf version,
+`0xc1` fails: it is what tapscript's `0xc0` becomes in code that sets
+BIP-341's parity bit. The kept leaf versions `0xc2` to `0xce` are even, as
+BIP-341's are, so that existing tree-building code can express them. No
+upgrade is lost: a soft fork gives a new scheme or script language one of the
+kept values. Tapscript's own hooks inside a `0xc0` leaf, `OP_SUCCESSx` and
+unknown public key types, are BIP-342's and are not changed.
 
 **Tagged hash, and Taproot's leaf and branch hashes.** BIP-340 tagged hashes
 are what Taproot uses, the code exists, and they allow precomputed midstates.
