@@ -98,7 +98,10 @@ protected:
 
 COutPoint MineBlock(const NodeContext& node, std::shared_ptr<CBlock>& block)
 {
-    while (!CheckProofOfWork(block->GetHash(), block->nBits, Params().GetConsensus())) {
+    // The proof of work is RandomX over the header under the seed of the
+    // block's epoch. That is the hash validation checks, not the block hash.
+    const uint256 seed_key{WITH_LOCK(::cs_main, return truenorth::SeedKeyForChild(Assert(node.chainman)->m_blockman.LookupBlockIndex(block->hashPrevBlock)))};
+    while (!CheckProofOfWork(block->GetPoWHash(seed_key), block->nBits, Params().GetConsensus())) {
         ++block->nNonce;
         assert(block->nNonce);
     }

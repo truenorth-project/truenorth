@@ -37,11 +37,14 @@ struct FuzzedWallet {
     }
     void ImportDescriptors(const std::string& seed_insecure)
     {
+        // One for every output type in OUTPUT_TYPES: GetDestination asks for
+        // an address of any of them.
         const std::vector<std::string> DESCS{
             "pkh(%s/%s/*)",
             "sh(wpkh(%s/%s/*))",
             "tr(%s/%s/*)",
             "wpkh(%s/%s/*)",
+            "qrh(%s/%s/*)",
         };
 
         for (const std::string& desc_fmt : DESCS) {
