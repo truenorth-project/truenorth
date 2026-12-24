@@ -75,6 +75,9 @@ inline const std::vector<unsigned char> PSBT_TRUENORTH_IDENTIFIER{'t', 'r', 'u',
 static constexpr uint64_t PSBT_IN_QRH3_OPENING = 0x00;
 static constexpr uint64_t PSBT_IN_QRH3_LEAF_SCRIPT = 0x01;
 static constexpr uint64_t PSBT_OUT_QRH3_OPENING = 0x00;
+// P2QRH v2 (witness v2). See doc/p2qrh.md.
+static constexpr uint64_t PSBT_IN_QRH_KEY = 0x02;
+static constexpr uint64_t PSBT_OUT_QRH_KEY = 0x01;
 
 // The separator is 0x00. Reading this in means that the unserializer can interpret it
 // as a 0 length key which indicates that this is the separator. The separator has no value.
@@ -86,6 +89,15 @@ const std::streamsize MAX_FILE_SIZE_PSBT = 100000000; // 100 MB
 
 // PSBT version number
 static constexpr uint32_t PSBT_HIGHEST_VERSION = 0;
+
+/** Whether a value can be a P2QRH v2 key field: a scheme and a key, of 32
+ *  bytes for BIP-340 keys, or of any size from one byte for a scheme this
+ *  implementation has no rules for. */
+inline bool IsValidPSBTQRHKey(std::span<const unsigned char> field)
+{
+    if (field.size() < 2) return false;
+    return field[0] != truenorth::QRH_SCHEME_SCHNORR || field.size() == 1 + XOnlyPubKey::size();
+}
 
 /** Whether a value can be a P2QRH v3 opening field: the key-path opening of
  *  the output, with a key of the size its scheme defines, or of any size
@@ -293,6 +305,10 @@ struct PSBTInput
     // Key is the aggregate pubkey and the script leaf hash, value is a map of participant pubkey to partial_sig
     std::map<std::pair<CPubKey, uint256>, std::map<CPubKey, uint256>> m_musig2_partial_sigs;
 
+    // P2QRH v2 field (doc/p2qrh.md)
+    // The scheme and key the output being spent commits to
+    std::vector<unsigned char> m_qrh_key;
+
     // P2QRH v3 fields (doc/p2qrh-v3.md)
     // The key-path opening of the output being spent: scheme, script root and key
     std::vector<unsigned char> m_qrh3_opening;
@@ -461,6 +477,12 @@ struct PSBTInput
             if (!m_qrh3_opening.empty()) {
                 SerializeToVector(s, CompactSizeWriter(PSBT_IN_PROPRIETARY), PSBT_TRUENORTH_IDENTIFIER, CompactSizeWriter(PSBT_IN_QRH3_OPENING));
                 s << m_qrh3_opening;
+            }
+
+            // Write the P2QRH v2 key
+            if (!m_qrh_key.empty()) {
+                SerializeToVector(s, CompactSizeWriter(PSBT_IN_PROPRIETARY), PSBT_TRUENORTH_IDENTIFIER, CompactSizeWriter(PSBT_IN_QRH_KEY));
+                s << m_qrh_key;
             }
 
             // Write P2QRH v3 leaf scripts. The leaf version is the first
@@ -879,6 +901,18 @@ struct PSBTInput
                         }
                         break;
                     }
+                    if (this_prop.identifier == PSBT_TRUENORTH_IDENTIFIER && this_prop.subtype == PSBT_IN_QRH_KEY) {
+                        if (!key_lookup.emplace(key).second) {
+                            throw std::ios_base::failure("Duplicate Key, input P2QRH v2 key already provided");
+                        } else if (!skey.empty()) {
+                            throw std::ios_base::failure("Input P2QRH v2 key field has data after the subtype");
+                        }
+                        s >> m_qrh_key;
+                        if (!IsValidPSBTQRHKey(m_qrh_key)) {
+                            throw std::ios_base::failure("Input P2QRH v2 key is not a scheme and a key of a valid size");
+                        }
+                        break;
+                    }
                     if (this_prop.identifier == PSBT_TRUENORTH_IDENTIFIER && this_prop.subtype == PSBT_IN_QRH3_LEAF_SCRIPT) {
                         if (!key_lookup.emplace(key).second) {
                             throw std::ios_base::failure("Duplicate Key, input P2QRH v3 leaf script already provided");
@@ -939,6 +973,8 @@ struct PSBTOutput
     std::map<CPubKey, std::vector<CPubKey>> m_musig2_participants;
     // The key-path opening of a P2QRH v3 output: scheme, script root and key (doc/p2qrh-v3.md)
     std::vector<unsigned char> m_qrh3_opening;
+    // The scheme and key a P2QRH v2 output commits to (doc/p2qrh.md)
+    std::vector<unsigned char> m_qrh_key;
     std::map<std::vector<unsigned char>, std::vector<unsigned char>> unknown;
     std::set<PSBTProprietary> m_proprietary;
 
@@ -1016,6 +1052,12 @@ struct PSBTOutput
         if (!m_qrh3_opening.empty()) {
             SerializeToVector(s, CompactSizeWriter(PSBT_OUT_PROPRIETARY), PSBT_TRUENORTH_IDENTIFIER, CompactSizeWriter(PSBT_OUT_QRH3_OPENING));
             s << m_qrh3_opening;
+        }
+
+        // Write the P2QRH v2 key
+        if (!m_qrh_key.empty()) {
+            SerializeToVector(s, CompactSizeWriter(PSBT_OUT_PROPRIETARY), PSBT_TRUENORTH_IDENTIFIER, CompactSizeWriter(PSBT_OUT_QRH_KEY));
+            s << m_qrh_key;
         }
 
         // Write unknown things
@@ -1172,6 +1214,18 @@ struct PSBTOutput
                         s >> m_qrh3_opening;
                         if (!IsValidPSBTQRH3Opening(m_qrh3_opening)) {
                             throw std::ios_base::failure("Output P2QRH v3 opening is not a key-path opening of a valid size");
+                        }
+                        break;
+                    }
+                    if (this_prop.identifier == PSBT_TRUENORTH_IDENTIFIER && this_prop.subtype == PSBT_OUT_QRH_KEY) {
+                        if (!key_lookup.emplace(key).second) {
+                            throw std::ios_base::failure("Duplicate Key, output P2QRH v2 key already provided");
+                        } else if (!skey.empty()) {
+                            throw std::ios_base::failure("Output P2QRH v2 key field has data after the subtype");
+                        }
+                        s >> m_qrh_key;
+                        if (!IsValidPSBTQRHKey(m_qrh_key)) {
+                            throw std::ios_base::failure("Output P2QRH v2 key is not a scheme and a key of a valid size");
                         }
                         break;
                     }

@@ -618,11 +618,9 @@ BOOST_AUTO_TEST_CASE(qrh3_psbt_field_encoding)
         const auto two{ParseMap<PSBTInput>({{FieldKey(0x01, Bytes{truenorth::QRH3_LEAF_TAPSCRIPT}), script}, {FieldKey(0x01, longer), script}})};
         BOOST_CHECK_EQUAL(two.m_qrh3_scripts.at({script, truenorth::QRH3_LEAF_TAPSCRIPT}).size(), 2U);
     }
-    // In an output, subtype 0x01 means nothing: it stays a proprietary field.
-    {
-        const auto out{ParseMap<PSBTOutput>({{FieldKey(0x01, Bytes{truenorth::QRH3_LEAF_TAPSCRIPT}), script}})};
-        BOOST_CHECK_EQUAL(out.m_proprietary.size(), 1U);
-    }
+    // An output has no leaf script field: its subtype 0x01 is the P2QRH v2
+    // key (doc/p2qrh.md), which has no key data.
+    BOOST_CHECK_EXCEPTION(ParseMap<PSBTOutput>({{FieldKey(0x01, Bytes{truenorth::QRH3_LEAF_TAPSCRIPT}), script}}), std::ios_base::failure, HasReason{"Output P2QRH v2 key field has data after the subtype"});
 
     // An opening must be a key-path opening with a key of the scheme's size.
     const auto bad_opening{HasReason{"P2QRH v3 opening is not a key-path opening of a valid size"}};
@@ -669,7 +667,7 @@ BOOST_AUTO_TEST_CASE(qrh3_psbt_field_encoding)
 
     // Anything else stays a proprietary field, kept as it came: a subtype
     // not assigned, and these subtypes under another identifier.
-    for (const Bytes& key : {FieldKey(0x02), FieldKey(0x7f, Bytes{0x01, 0x02}), FieldKey(0x00, {}, "TRUENORTH"), FieldKey(0x00, {}, "truenorth2"), FieldKey(0x01, Bytes{0xc0}, "north")}) {
+    for (const Bytes& key : {FieldKey(0x03), FieldKey(0x7f, Bytes{0x01, 0x02}), FieldKey(0x00, {}, "TRUENORTH"), FieldKey(0x00, {}, "truenorth2"), FieldKey(0x01, Bytes{0xc0}, "north")}) {
         const Bytes value{0xde, 0xad};
         const auto in{ParseMap<PSBTInput>({{key, value}})};
         BOOST_CHECK(in.m_qrh3_opening.empty());

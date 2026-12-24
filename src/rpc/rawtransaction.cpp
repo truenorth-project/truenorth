@@ -930,6 +930,11 @@ const RPCResult decodepsbt_inputs{
             }},
             {RPCResult::Type::STR_HEX, "taproot_internal_key", /*optional=*/ true, "The hex-encoded Taproot x-only internal key"},
             {RPCResult::Type::STR_HEX, "taproot_merkle_root", /*optional=*/ true, "The hex-encoded Taproot merkle root"},
+            {RPCResult::Type::OBJ, "qrh_key", /*optional=*/ true, "What the P2QRH v2 output being spent commits to",
+            {
+                {RPCResult::Type::NUM, "scheme_id", "The signature scheme"},
+                {RPCResult::Type::STR_HEX, "key", "The committed key"},
+            }},
             {RPCResult::Type::OBJ, "qrh3_opening", /*optional=*/ true, "What the P2QRH v3 output being spent commits to, from its key-path opening",
             {
                 {RPCResult::Type::NUM, "scheme_id", "The signature scheme"},
@@ -1023,6 +1028,11 @@ const RPCResult decodepsbt_outputs{
                     {RPCResult::Type::STR, "path", "The path"},
                 }},
             }},
+            {RPCResult::Type::OBJ, "qrh_key", /*optional=*/ true, "What the P2QRH v2 output created commits to",
+            {
+                {RPCResult::Type::NUM, "scheme_id", "The signature scheme"},
+                {RPCResult::Type::STR_HEX, "key", "The committed key"},
+            }},
             {RPCResult::Type::OBJ, "qrh3_opening", /*optional=*/ true, "What the P2QRH v3 output created commits to, from its key-path opening",
             {
                 {RPCResult::Type::NUM, "scheme_id", "The signature scheme"},
@@ -1080,6 +1090,15 @@ const RPCResult decodepsbt_outputs{
         }},
     }
 };
+
+/** A P2QRH v2 key field, as a PSBT carries it, in parts. */
+static UniValue QRHKeyToUniv(std::span<const unsigned char> field)
+{
+    UniValue obj(UniValue::VOBJ);
+    obj.pushKV("scheme_id", int{field[0]});
+    obj.pushKV("key", HexStr(field.subspan(1)));
+    return obj;
+}
 
 /** A P2QRH v3 key-path opening, as a PSBT carries it, in parts. */
 static UniValue QRH3OpeningToUniv(std::span<const unsigned char> opening)
@@ -1394,6 +1413,11 @@ static RPCHelpMan decodepsbt()
             in.pushKV("taproot_merkle_root", HexStr(input.m_tap_merkle_root));
         }
 
+        // P2QRH v2 key
+        if (!input.m_qrh_key.empty()) {
+            in.pushKV("qrh_key", QRHKeyToUniv(input.m_qrh_key));
+        }
+
         // P2QRH v3 opening
         if (!input.m_qrh3_opening.empty()) {
             in.pushKV("qrh3_opening", QRH3OpeningToUniv(input.m_qrh3_opening));
@@ -1519,6 +1543,11 @@ static RPCHelpMan decodepsbt()
                 keypaths.push_back(std::move(keypath));
             }
             out.pushKV("bip32_derivs", std::move(keypaths));
+        }
+
+        // P2QRH v2 key
+        if (!output.m_qrh_key.empty()) {
+            out.pushKV("qrh_key", QRHKeyToUniv(output.m_qrh_key));
         }
 
         // P2QRH v3 opening

@@ -51,6 +51,19 @@ struct QRHSpendData
     XOnlyPubKey internal_key;
     /** Merkle root of the script tree (32 bytes of zeros for key-path only). */
     uint256 script_root;
+
+    /** The on-chain program: the commitment to scheme_id, internal_key and
+     *  script_root. */
+    uint256 Commitment() const;
+
+    /** scheme_id || key: the value of the P2QRH v2 key field of a PSBT
+     *  (doc/p2qrh.md, "PSBT"). */
+    std::vector<unsigned char> KeyField() const;
+
+    /** The scheme and key of such a field, for a scheme whose keys this
+     *  structure holds (QRH_SCHEME_SCHNORR), with the zero script root every
+     *  v2 output has. std::nullopt for any other scheme or size. */
+    static std::optional<QRHSpendData> FromKeyField(std::span<const unsigned char> field);
 };
 
 /** Utility class to construct Taproot outputs from internal key and script tree. */
