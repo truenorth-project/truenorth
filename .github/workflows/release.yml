@@ -33,7 +33,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Only the release signer publishes. A tag push always publishes, and a
+  # ruleset limits who can push a v* tag. This covers the other two ways to
+  # reach the upload steps: a manual run with "publish" ticked, and a re-run
+  # of a publishing run. github.triggering_actor is whoever started this
+  # attempt, so a re-run by someone else is refused as well. The upload steps
+  # carry the same condition, because a re-run of failed jobs alone does not
+  # run this job again. A test build, with "publish" unticked, is open to
+  # anyone who can run workflows.
+  #
+  # This prevents accidents. It is not a security boundary: write access to
+  # the repository is enough to change this file on a branch. What a
+  # downloader relies on is the signature over SHA256SUMS.
+  publisher:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Refuse to publish for anyone but the release signer
+        if: (github.event_name == 'push' || inputs.publish) && github.triggering_actor != 'septentrion-dev'
+        env:
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          echo "::error::Only septentrion-dev publishes a release, and this run was started by ${TRIGGERING_ACTOR}. For a test build, run it with 'publish' unticked."
+          exit 1
+
   build:
+    needs: publisher
     strategy:
       fail-fast: false
       matrix:
@@ -421,13 +445,13 @@ jobs:
           retention-days: 14
 
       - name: Attest build provenance
-        if: github.event_name == 'push' || inputs.publish
+        if: (github.event_name == 'push' || inputs.publish) && github.triggering_actor == 'septentrion-dev'
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: truenorth-*-${{ matrix.platform }}.${{ matrix.ext }}
 
       - name: Upload to GitHub Release
-        if: github.event_name == 'push' || inputs.publish
+        if: (github.event_name == 'push' || inputs.publish) && github.triggering_actor == 'septentrion-dev'
         # ncipollo/release-action handles existing releases via allowUpdates,
         # avoiding the "tag_name already_exists" PATCH failure that
         # softprops/action-gh-release@v2 hits on re-runs against an existing
@@ -462,6 +486,7 @@ jobs:
   # and a GUI failure cannot hold them up. The depends output is cached; a
   # cold build with Qt takes well over an hour.
   gui:
+    needs: publisher
     strategy:
       fail-fast: false
       matrix:
@@ -692,13 +717,13 @@ jobs:
           retention-days: 14
 
       - name: Attest build provenance
-        if: github.event_name == 'push' || inputs.publish
+        if: (github.event_name == 'push' || inputs.publish) && github.triggering_actor == 'septentrion-dev'
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: truenorth-*-${{ matrix.platform }}-gui.${{ matrix.ext }}
 
       - name: Upload to GitHub Release
-        if: github.event_name == 'push' || inputs.publish
+        if: (github.event_name == 'push' || inputs.publish) && github.triggering_actor == 'septentrion-dev'
         uses: ncipollo/release-action@v1
         with:
           tag: ${{ steps.tag.outputs.tag }}
