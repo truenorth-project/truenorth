@@ -192,11 +192,13 @@ CScript ExpandAt(const Descriptor& desc, int index, const FlatSigningProvider& k
 const std::map<std::string, ScriptError> SCRIPT_ERRORS{
     {"WITNESS_PROGRAM_WITNESS_EMPTY", SCRIPT_ERR_WITNESS_PROGRAM_WITNESS_EMPTY},
     {"WITNESS_PROGRAM_MISMATCH", SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH},
+    {"QRH_SCHEME_UNKNOWN", SCRIPT_ERR_QRH_SCHEME_UNKNOWN},
     {"QRH3_OPENING_SIZE", SCRIPT_ERR_QRH3_OPENING_SIZE},
     {"QRH3_SPEND_TYPE", SCRIPT_ERR_QRH3_SPEND_TYPE},
     {"QRH3_KEYPATH_WITNESS_SIZE", SCRIPT_ERR_QRH3_KEYPATH_WITNESS_SIZE},
     {"QRH3_SCRIPTPATH_WITNESS_SIZE", SCRIPT_ERR_QRH3_SCRIPTPATH_WITNESS_SIZE},
     {"QRH3_SCRIPT_ROOT_MISMATCH", SCRIPT_ERR_QRH3_SCRIPT_ROOT_MISMATCH},
+    {"QRH3_LEAF_VERSION", SCRIPT_ERR_QRH3_LEAF_VERSION},
     {"TAPROOT_WRONG_CONTROL_SIZE", SCRIPT_ERR_TAPROOT_WRONG_CONTROL_SIZE},
     {"SCHNORR_SIG_SIZE", SCRIPT_ERR_SCHNORR_SIG_SIZE},
     {"SCHNORR_SIG_HASHTYPE", SCRIPT_ERR_SCHNORR_SIG_HASHTYPE},
@@ -592,9 +594,11 @@ BOOST_AUTO_TEST_CASE(p2qrh3_invalid_spending_vectors)
 
 BOOST_AUTO_TEST_CASE(p2qrh3_upgrade_hook_vectors)
 {
-    // Spends that consensus accepts and policy refuses until a soft fork
-    // gives them rules.
+    // Outputs committed to a scheme_id or a leaf version without rules. The
+    // values kept for upgrades are spends that consensus accepts and policy
+    // refuses until a soft fork gives them rules. Every other value fails.
     const UniValue vectors{LoadVectors()};
+    size_t hooks{0}, refused{0};
     for (const auto& vec : vectors["upgradeHooks"].getValues()) {
         BOOST_TEST_CONTEXT(vec["comment"].get_str())
         {
@@ -608,11 +612,21 @@ BOOST_AUTO_TEST_CASE(p2qrh3_upgrade_hook_vectors)
                                     MutableTransactionSignatureChecker(&tx, 0, utxos[0].nValue, txdata, MissingDataBehavior::ASSERT_FAIL), &err);
             }};
             ScriptError err;
-            BOOST_CHECK_EQUAL(verify(CONSENSUS_FLAGS, err), vec["expected"]["consensusValid"].get_bool());
+            const bool valid{vec["expected"]["consensusValid"].get_bool()};
+            BOOST_CHECK_EQUAL(verify(CONSENSUS_FLAGS, err), valid);
+            if (valid) {
+                BOOST_CHECK(!vec["expected"].exists("scriptError"));
+                ++hooks;
+            } else {
+                BOOST_CHECK_MESSAGE(err == SCRIPT_ERRORS.at(vec["expected"]["scriptError"].get_str()), ScriptErrorString(err));
+                ++refused;
+            }
             BOOST_CHECK(!verify(STANDARD_SCRIPT_VERIFY_FLAGS, err));
             BOOST_CHECK_MESSAGE(err == SCRIPT_ERRORS.at(vec["expected"]["policyError"].get_str()), ScriptErrorString(err));
         }
     }
+    BOOST_CHECK_GE(hooks, 5U);
+    BOOST_CHECK_GE(refused, 11U);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

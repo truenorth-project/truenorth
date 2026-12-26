@@ -492,12 +492,12 @@ BOOST_AUTO_TEST_CASE(qrh3_openings_do_not_cross_paths)
 
 BOOST_AUTO_TEST_CASE(qrh3_inactive_scheme_is_a_hook)
 {
-    // An inactive scheme succeeds at consensus once its commitment checks
-    // out, whatever its key size, spend_type or the rest of the witness, and
-    // is refused by policy.
+    // An inactive scheme kept for upgrades succeeds at consensus once its
+    // commitment checks out, whatever its key size, spend_type or the rest
+    // of the witness, and is refused by policy.
     const Bytes pq_key(1312, 0x5a); // ML-DSA-44 public key size
     const uint256 root{uint256::ONE};
-    for (uint8_t scheme_id : {uint8_t{0x00}, uint8_t{0x02}, uint8_t{0x03}, uint8_t{0x04}, uint8_t{0x7e}}) {
+    for (uint8_t scheme_id : {uint8_t{0xa0}, uint8_t{0xa1}, uint8_t{0xa4}, uint8_t{0xa7}}) {
         const Spend spend{V3Script(scheme_id, root, pq_key)};
         const Bytes opening{Opening(scheme_id, /*spend_type=*/0x07, root, pq_key)};
         auto [ok, err] = spend.Verify({opening});
@@ -518,14 +518,62 @@ BOOST_AUTO_TEST_CASE(qrh3_inactive_scheme_is_a_hook)
     }
 }
 
+BOOST_AUTO_TEST_CASE(qrh3_every_scheme_id)
+{
+    // All 256 values. 0x01 is active, 0xa0 to 0xa7 are kept for upgrades and
+    // succeed, and every other value fails although the opening matches the
+    // commitment: an output committed to one by mistake cannot be spent by
+    // anyone. Among them are the values a mistake is most likely to produce:
+    // 0x00, the witness versions 0x02 and 0x03 (also the first byte of a
+    // compressed key), the annex tag 0x50, tapscript's 0xc0 and 0xff.
+    const Bytes key(32, 0x5a);
+    const uint256 root{uint256::ONE};
+    int hooks{0};
+    for (int value{0}; value < 256; ++value) {
+        const auto scheme_id{uint8_t(value)};
+        if (scheme_id == truenorth::QRH_SCHEME_SCHNORR) continue;
+        const Spend spend{V3Script(scheme_id, root, key)};
+        const bool slot{scheme_id >= 0xa0 && scheme_id <= 0xa7};
+        BOOST_CHECK_EQUAL(truenorth::IsQRH3SchemeUpgradeSlot(scheme_id), slot);
+        hooks += slot;
+        for (uint8_t spend_type : {truenorth::QRH3_SPEND_KEY_PATH, truenorth::QRH3_SPEND_SCRIPT_PATH, uint8_t{0x07}}) {
+            // Alone, and over a signature-sized element.
+            for (const Stack& stack : {Stack{Opening(scheme_id, spend_type, root, key)},
+                                       Stack{Bytes(64, 0x01), Opening(scheme_id, spend_type, root, key)}}) {
+                if (scheme_id == ANNEX_TAG && stack.size() == 2) continue; // read as an annex
+                auto [ok, err] = spend.Verify(stack);
+                BOOST_CHECK_MESSAGE(ok == slot, "scheme_id " << value);
+                BOOST_CHECK_MESSAGE(err == (slot ? SCRIPT_ERR_OK : SCRIPT_ERR_QRH_SCHEME_UNKNOWN), "scheme_id " << value << ": " << ScriptErrorString(err));
+                // With the discourage flag a slot is refused as upgradable;
+                // the others keep their own error.
+                std::tie(ok, err) = spend.Verify(stack, FLAGS | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM);
+                BOOST_CHECK(!ok);
+                BOOST_CHECK_MESSAGE(err == (slot ? SCRIPT_ERR_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM : SCRIPT_ERR_QRH_SCHEME_UNKNOWN), "scheme_id " << value);
+                // Without SCRIPT_VERIFY_QRH3 nothing is checked.
+                BOOST_CHECK(spend.Verify(stack, FLAGS & ~SCRIPT_VERIFY_QRH3).first);
+            }
+        }
+    }
+    BOOST_CHECK_EQUAL(hooks, 8);
+    BOOST_CHECK(!truenorth::IsQRH3SchemeUpgradeSlot(truenorth::QRH_SCHEME_SCHNORR));
+}
+
 BOOST_AUTO_TEST_CASE(qrh3_inactive_scheme_needs_the_commitment)
 {
-    // The hook fires only on the output's own commitment: changing the
-    // scheme_id in the opening of a 0x01 output does not reach it.
+    // The hook fires only on the output's own commitment: writing a scheme
+    // kept for upgrades in the opening of a 0x01 output does not reach it.
     const TreeOutput out;
     const Spend spend{out.ScriptPubKey()};
-    const Bytes opening{Opening(0x02, truenorth::QRH3_SPEND_KEY_PATH, out.root, out.out_pubkey)};
-    const auto [ok, err] = spend.Verify({opening});
+    for (int scheme_id{0xa0}; scheme_id <= 0xa7; ++scheme_id) {
+        for (uint8_t spend_type : {truenorth::QRH3_SPEND_KEY_PATH, truenorth::QRH3_SPEND_SCRIPT_PATH}) {
+            const Bytes opening{Opening(uint8_t(scheme_id), spend_type, out.root, out.out_pubkey)};
+            const auto [ok, err] = spend.Verify({opening});
+            BOOST_CHECK(!ok);
+            BOOST_CHECK_EQUAL(err, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
+        }
+    }
+    // Nor does a scheme that fails: the commitment is checked first.
+    const auto [ok, err] = spend.Verify({Opening(0x02, truenorth::QRH3_SPEND_KEY_PATH, out.root, out.out_pubkey)});
     BOOST_CHECK(!ok);
     BOOST_CHECK_EQUAL(err, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
 }
@@ -634,14 +682,14 @@ BOOST_AUTO_TEST_CASE(qrh3_script_path_wrong_proof)
 
 BOOST_AUTO_TEST_CASE(qrh3_unknown_leaf_version_is_a_hook)
 {
-    // A single-leaf tree with a leaf version other than 0xc0, including odd
-    // ones, which BIP-341 cannot express: valid once the proof checks out,
-    // refused by policy.
+    // A single-leaf tree with a leaf version kept for upgrades: valid once
+    // the proof checks out, without running the script, and refused by
+    // policy.
     CKey key;
     key.MakeNewKey(true);
     const Bytes pubkey{ToBytes(XOnlyPubKey{key.GetPubKey()})};
     const CScript script{CScript() << OP_RETURN};
-    for (uint8_t leaf_version : {uint8_t{0xc1}, uint8_t{0xc2}, uint8_t{0x00}, uint8_t{0xff}}) {
+    for (uint8_t leaf_version : {uint8_t{0xc2}, uint8_t{0xc4}, uint8_t{0xc8}, uint8_t{0xce}}) {
         const uint256 root{ComputeTapleafHash(leaf_version, script)};
         const Spend spend{V3Script(truenorth::QRH_SCHEME_SCHNORR, root, pubkey)};
         const Stack stack{Bytes(script.begin(), script.end()), Bytes{leaf_version},
@@ -653,6 +701,78 @@ BOOST_AUTO_TEST_CASE(qrh3_unknown_leaf_version_is_a_hook)
         BOOST_CHECK(!ok);
         BOOST_CHECK_EQUAL(err, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_TAPROOT_VERSION);
     }
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_every_leaf_version)
+{
+    // All 256 values, each as the only leaf of its own output. 0xc0 runs the
+    // script, the even values 0xc2 to 0xce are kept for upgrades and succeed
+    // without running it, and every other value fails although the proof
+    // matches the script root: that leaf cannot be spent. 0xc1 is one of
+    // them, which BIP-341 cannot express and which is what 0xc0 becomes in
+    // code that sets a parity bit.
+    CKey key;
+    key.MakeNewKey(true);
+    const Bytes pubkey{ToBytes(XOnlyPubKey{key.GetPubKey()})};
+    const CScript script{CScript() << OP_RETURN};
+    int hooks{0};
+    for (int value{0}; value < 256; ++value) {
+        const auto leaf_version{uint8_t(value)};
+        const bool slot{value >= 0xc2 && value <= 0xce && value % 2 == 0};
+        BOOST_CHECK_EQUAL(truenorth::IsQRH3LeafVersionUpgradeSlot(leaf_version), slot);
+        hooks += slot;
+        const uint256 root{ComputeTapleafHash(leaf_version, script)};
+        const Spend spend{V3Script(truenorth::QRH_SCHEME_SCHNORR, root, pubkey)};
+        const Stack stack{Bytes(script.begin(), script.end()), Bytes{leaf_version},
+                          Opening(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH3_SPEND_SCRIPT_PATH, root, pubkey)};
+        const ScriptError expected{leaf_version == truenorth::QRH3_LEAF_TAPSCRIPT ? SCRIPT_ERR_OP_RETURN :
+                                   slot                                           ? SCRIPT_ERR_OK :
+                                                                                    SCRIPT_ERR_QRH3_LEAF_VERSION};
+        auto [ok, err] = spend.Verify(stack);
+        BOOST_CHECK_MESSAGE(ok == slot, "leaf version " << value);
+        BOOST_CHECK_MESSAGE(err == expected, "leaf version " << value << ": " << ScriptErrorString(err));
+        std::tie(ok, err) = spend.Verify(stack, FLAGS | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_TAPROOT_VERSION);
+        BOOST_CHECK(!ok);
+        BOOST_CHECK_MESSAGE(err == (slot ? SCRIPT_ERR_DISCOURAGE_UPGRADABLE_TAPROOT_VERSION : expected), "leaf version " << value);
+        BOOST_CHECK(spend.Verify(stack, FLAGS & ~SCRIPT_VERIFY_QRH3).first);
+        // The proof is checked first: under another leaf's root, every
+        // version fails there.
+        const Spend other{V3Script(truenorth::QRH_SCHEME_SCHNORR, uint256::ONE, pubkey)};
+        const Stack wrong{stack[0], stack[1], Opening(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH3_SPEND_SCRIPT_PATH, uint256::ONE, pubkey)};
+        BOOST_CHECK_EQUAL(other.Verify(wrong).second, SCRIPT_ERR_QRH3_SCRIPT_ROOT_MISMATCH);
+    }
+    BOOST_CHECK_EQUAL(hooks, 7);
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_unspendable_leaf_leaves_the_rest_of_the_output)
+{
+    // A leaf whose version fails locks only itself: the key path and the
+    // other leaf of the same output still spend.
+    CKey key, leaf_key;
+    key.MakeNewKey(true);
+    leaf_key.MakeNewKey(true);
+    const Bytes pubkey{ToBytes(XOnlyPubKey{key.GetPubKey()})};
+    const CScript good{CScript() << ToBytes(XOnlyPubKey{leaf_key.GetPubKey()}) << OP_CHECKSIG};
+    const CScript bad{CScript() << OP_TRUE};
+    const uint256 good_hash{ComputeTapleafHash(truenorth::QRH3_LEAF_TAPSCRIPT, good)};
+    const uint256 bad_hash{ComputeTapleafHash(0xc1, bad)};
+    const uint256 root{ComputeTapbranchHash(good_hash, bad_hash)};
+    const Spend spend{V3Script(truenorth::QRH_SCHEME_SCHNORR, root, pubkey)};
+    const Bytes script_opening{Opening(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH3_SPEND_SCRIPT_PATH, root, pubkey)};
+    const auto control{[](uint8_t leaf_version, const uint256& sibling) {
+        Bytes out{leaf_version};
+        out.insert(out.end(), sibling.begin(), sibling.end());
+        return out;
+    }};
+
+    const auto [bad_ok, bad_err] = spend.Verify({Bytes(bad.begin(), bad.end()), control(0xc1, good_hash), script_opening});
+    BOOST_CHECK(!bad_ok);
+    BOOST_CHECK_EQUAL(bad_err, SCRIPT_ERR_QRH3_LEAF_VERSION);
+
+    BOOST_CHECK(spend.Verify({spend.Sign(key, SigVersion::TAPROOT), Opening(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH3_SPEND_KEY_PATH, root, pubkey)}).first);
+
+    const Bytes leaf_sig{spend.Sign(leaf_key, SigVersion::TAPSCRIPT, &good_hash)};
+    BOOST_CHECK(spend.Verify({leaf_sig, Bytes(good.begin(), good.end()), control(truenorth::QRH3_LEAF_TAPSCRIPT, bad_hash), script_opening}).first);
 }
 
 BOOST_AUTO_TEST_CASE(qrh3_op_success_in_tapscript)
@@ -835,8 +955,8 @@ BOOST_AUTO_TEST_CASE(qrh3_removing_flags_never_fails_a_passing_spend)
     }
     // A hook spend, valid without the discourage flags.
     const Bytes pq_key(64, 0x5a);
-    const Spend hook{V3Script(0x02, uint256::ONE, pq_key)};
-    const Stack hook_stack{Opening(0x02, 0x00, uint256::ONE, pq_key)};
+    const Spend hook{V3Script(0xa0, uint256::ONE, pq_key)};
+    const Stack hook_stack{Opening(0xa0, 0x00, uint256::ONE, pq_key)};
     BOOST_CHECK(hook.Verify(hook_stack).first);
     BOOST_CHECK(hook.Verify(hook_stack, FLAGS & ~SCRIPT_VERIFY_QRH3).first);
     BOOST_CHECK(hook.Verify(hook_stack, (FLAGS & ~SCRIPT_VERIFY_QRH3) | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM).first);
@@ -925,10 +1045,12 @@ BOOST_AUTO_TEST_CASE(qrh3_policy_after_activation)
     long_opening.push_back(0x00);
     BOOST_CHECK(!standard({sig, long_opening}));
 
-    // An inactive scheme.
+    // An inactive scheme, kept for upgrades or not.
     const Bytes pq_key(1312, 0x5a);
-    const Spend hook{V3Script(0x02, uint256::ONE, pq_key)};
-    BOOST_CHECK(!IsStandardSpend(hook, {Bytes(2420, 0x01), Opening(0x02, truenorth::QRH3_SPEND_KEY_PATH, uint256::ONE, pq_key)}, /*qrh3_active=*/true));
+    for (uint8_t scheme_id : {uint8_t{0xa0}, uint8_t{0x02}}) {
+        const Spend hook{V3Script(scheme_id, uint256::ONE, pq_key)};
+        BOOST_CHECK(!IsStandardSpend(hook, {Bytes(2420, 0x01), Opening(scheme_id, truenorth::QRH3_SPEND_KEY_PATH, uint256::ONE, pq_key)}, /*qrh3_active=*/true));
+    }
 
     // A leaf version other than tapscript.
     Stack unknown_leaf{out.ScriptPathStack(spend)};
@@ -961,8 +1083,9 @@ BOOST_AUTO_TEST_CASE(qrh3_merkle_fold_matches_bip341_vectors)
     // block differs (no internal key, full-byte leaf version). Convert each
     // control block in Bitcoin's BIP-341 wallet vectors to v3 form and check
     // that it folds to the published Merkle root, then that a v3 output with
-    // that root accepts the proof (failing later, at the signature, or
-    // succeeding through the leaf-version hook).
+    // that root accepts the proof (failing later: at the signature, or at
+    // the leaf version, since BIP-341's other example version, 0xfa, is not
+    // one v3 keeps for upgrades).
     UniValue tests;
     tests.read(json_tests::bip341_wallet_vectors);
     int checked{0};
@@ -990,7 +1113,8 @@ BOOST_AUTO_TEST_CASE(qrh3_merkle_fold_matches_bip341_vectors)
                                                  Opening(truenorth::QRH_SCHEME_SCHNORR, truenorth::QRH3_SPEND_SCRIPT_PATH, root, pubkey)});
             BOOST_CHECK(err != SCRIPT_ERR_QRH3_SCRIPT_ROOT_MISMATCH);
             BOOST_CHECK(err != SCRIPT_ERR_TAPROOT_WRONG_CONTROL_SIZE);
-            BOOST_CHECK_EQUAL(ok, leaf_version != truenorth::QRH3_LEAF_TAPSCRIPT);
+            BOOST_CHECK(!ok);
+            BOOST_CHECK_EQUAL(err == SCRIPT_ERR_QRH3_LEAF_VERSION, leaf_version != truenorth::QRH3_LEAF_TAPSCRIPT);
             ++checked;
         };
         walk(vec["given"]["scriptTree"]);

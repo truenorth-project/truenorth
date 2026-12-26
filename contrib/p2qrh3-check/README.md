@@ -33,7 +33,7 @@ It checks:
   specification's "Consensus validation" steps: each must fail with the error
   the file names, the first one the specification reaches.
 
-`--self-test` changes one value at a time in a copy of the file (19 changes)
+`--self-test` changes one value at a time in a copy of the file (22 changes)
 and checks that each change is reported, so that "no difference" is not the
 result of an empty comparison.
 

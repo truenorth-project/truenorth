@@ -32,6 +32,7 @@ from test_framework.script import (
     OP_3,
     OP_CHECKSIG,
     OP_FALSE,
+    OP_TRUE,
     SIGHASH_DEFAULT,
     TaprootSignatureHash,
 )
@@ -51,10 +52,16 @@ SPEND_KEY_PATH = 0x00
 SPEND_SCRIPT_PATH = 0x01
 LEAF_TAPSCRIPT = 0xc0
 ANNEX_TAG = 0x50
+# Kept for upgrades, and so upgrade hooks: an inactive scheme_id of 0xa0 to
+# 0xa7 and the even leaf versions 0xc2 to 0xce. Every other value fails.
+SCHEME_UPGRADE = 0xa0
+LEAF_UPGRADE = 0xc2
+SCHEME_REFUSED = 0x02
+LEAF_REFUSED = 0xc1
 
 
-def tapleaf_hash(script):
-    return TaggedHash("TapLeaf", bytes([LEAF_TAPSCRIPT]) + ser_string(script))
+def tapleaf_hash(script, leaf_version=LEAF_TAPSCRIPT):
+    return TaggedHash("TapLeaf", bytes([leaf_version]) + ser_string(script))
 
 
 def tapbranch_hash(a, b):
@@ -141,8 +148,16 @@ class QRH3ActivationTest(BitcoinTestFramework):
         outputs = [self.fund(out.script_pubkey) for _ in range(6)]
         pq_key = bytes([0x5a]) * 1312
         pq_root = bytes([0x01]) * 32
-        pq_spk = CScript([OP_3, commitment(0x02, pq_root, pq_key)])
-        pq_output = self.fund(pq_spk)
+        pq_output = self.fund(CScript([OP_3, commitment(SCHEME_UPGRADE, pq_root, pq_key)]))
+        refused_scheme_output = self.fund(CScript([OP_3, commitment(SCHEME_REFUSED, pq_root, pq_key)]))
+        # Outputs with a single leaf, OP_TRUE, under a leaf version without rules.
+        any_leaf = CScript([OP_TRUE])
+        hook_leaf_output = self.fund(CScript([OP_3, commitment(SCHEME_SCHNORR, tapleaf_hash(any_leaf, LEAF_UPGRADE), out.out_pubkey)]))
+        refused_leaf_output = self.fund(CScript([OP_3, commitment(SCHEME_SCHNORR, tapleaf_hash(any_leaf, LEAF_REFUSED), out.out_pubkey)]))
+
+        def leaf_spend(leaf_version):
+            root = tapleaf_hash(any_leaf, leaf_version)
+            return lambda tx, spent: [bytes(any_leaf), bytes([leaf_version]), opening(SCHEME_SCHNORR, SPEND_SCRIPT_PATH, root, out.out_pubkey)]
         self.generate(node, 1, sync_fun=self.sync_blocks)
         assert_equal(node.decodescript(out.script_pubkey.hex())["type"], "witness_v3_qrh")
 
@@ -173,11 +188,26 @@ class QRH3ActivationTest(BitcoinTestFramework):
         self.assert_rejected(with_annex, "bad-witness-nonstandard")
         self.mine_block_with(node, with_annex)
 
-        self.log.info("After activation, an inactive scheme is an upgrade hook: valid in a block, not standard")
-        hook = self.spend(*pq_output, lambda tx, spent: [opening(0x02, SPEND_KEY_PATH, pq_root, pq_key)])
+        self.log.info("After activation, an inactive scheme kept for upgrades is an upgrade hook: valid in a block, not standard")
+        hook = self.spend(*pq_output, lambda tx, spent: [opening(SCHEME_UPGRADE, SPEND_KEY_PATH, pq_root, pq_key)])
         self.assert_rejected(hook, "bad-witness-nonstandard")
         self.mine_block_with(node, hook)
+
+        self.log.info("So is a leaf version kept for upgrades")
+        hook_leaf = self.spend(*hook_leaf_output, leaf_spend(LEAF_UPGRADE))
+        self.assert_rejected(hook_leaf, "bad-witness-nonstandard")
+        self.mine_block_with(node, hook_leaf)
         self.sync_blocks()
+
+        self.log.info("Any other inactive scheme, and any other leaf version, is refused in blocks although its opening is right")
+        refused_scheme = self.spend(*refused_scheme_output, lambda tx, spent: [opening(SCHEME_REFUSED, SPEND_KEY_PATH, pq_root, pq_key)])
+        refused_leaf = self.spend(*refused_leaf_output, leaf_spend(LEAF_REFUSED))
+        tip = node.getbestblockhash()
+        for tx_hex, error in ((refused_scheme, "P2QRH scheme id is not active"),
+                              (refused_leaf, "P2QRH v3 leaf version is neither tapscript nor kept for an upgrade")):
+            self.assert_rejected(tx_hex, "bad-witness-nonstandard")
+            assert_raises_rpc_error(-25, f"block-script-verify-flag-failed ({error})", lambda: self.mine_block_with(node, tx_hex))
+            assert_equal(node.getbestblockhash(), tip)
 
         self.log.info("After activation, a v3 spend with a wrong signature is refused, in the mempool and in blocks")
         bad_sig = self.spend(*outputs[4], lambda tx, spent: out.key_path(tx, spent, wrong_key=True))
@@ -189,8 +219,9 @@ class QRH3ActivationTest(BitcoinTestFramework):
 
         self.log.info("A node that never activated v3 accepts that block: v3 is a soft fork")
         self.disconnect_nodes(0, 1)
-        self.mine_block_with(self.nodes[1], bad_sig)
-        assert_equal(self.nodes[1].getblockcount(), node.getblockcount() + 1)
+        for tx_hex in (bad_sig, refused_scheme, refused_leaf):
+            self.mine_block_with(self.nodes[1], tx_hex)
+        assert_equal(self.nodes[1].getblockcount(), node.getblockcount() + 3)
         assert_equal(node.getbestblockhash(), tip)
 
 
