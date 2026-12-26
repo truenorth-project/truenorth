@@ -32,6 +32,7 @@
 #include <script/sign.h>
 #include <script/signingprovider.h>
 #include <script/solver.h>
+#include <truenorth/qrh.h>
 #include <uint256.h>
 #include <undo.h>
 #include <util/bip32.h>
@@ -929,6 +930,24 @@ const RPCResult decodepsbt_inputs{
             }},
             {RPCResult::Type::STR_HEX, "taproot_internal_key", /*optional=*/ true, "The hex-encoded Taproot x-only internal key"},
             {RPCResult::Type::STR_HEX, "taproot_merkle_root", /*optional=*/ true, "The hex-encoded Taproot merkle root"},
+            {RPCResult::Type::OBJ, "qrh3_opening", /*optional=*/ true, "What the P2QRH v3 output being spent commits to, from its key-path opening",
+            {
+                {RPCResult::Type::NUM, "scheme_id", "The signature scheme"},
+                {RPCResult::Type::STR_HEX, "script_root", "The script root"},
+                {RPCResult::Type::STR_HEX, "key", "The committed key"},
+            }},
+            {RPCResult::Type::ARR, "qrh3_scripts", /*optional=*/ true, "",
+            {
+                {RPCResult::Type::OBJ, "", "",
+                {
+                    {RPCResult::Type::STR_HEX, "script", "A leaf script"},
+                    {RPCResult::Type::NUM, "leaf_ver", "The version number for the leaf script"},
+                    {RPCResult::Type::ARR, "control_blocks", "The P2QRH v3 control blocks for this script",
+                    {
+                        {RPCResult::Type::STR_HEX, "control_block", "A hex-encoded control block for this script"},
+                    }},
+                }},
+            }},
             {RPCResult::Type::ARR, "musig2_participant_pubkeys", /*optional=*/true, "",
             {
                 {RPCResult::Type::OBJ, "", "",
@@ -1004,8 +1023,14 @@ const RPCResult decodepsbt_outputs{
                     {RPCResult::Type::STR, "path", "The path"},
                 }},
             }},
+            {RPCResult::Type::OBJ, "qrh3_opening", /*optional=*/ true, "What the P2QRH v3 output created commits to, from its key-path opening",
+            {
+                {RPCResult::Type::NUM, "scheme_id", "The signature scheme"},
+                {RPCResult::Type::STR_HEX, "script_root", "The script root"},
+                {RPCResult::Type::STR_HEX, "key", "The committed key"},
+            }},
             {RPCResult::Type::STR_HEX, "taproot_internal_key", /*optional=*/ true, "The hex-encoded Taproot x-only internal key"},
-            {RPCResult::Type::ARR, "taproot_tree", /*optional=*/ true, "The tuples that make up the Taproot tree, in depth first search order",
+            {RPCResult::Type::ARR, "taproot_tree", /*optional=*/ true, "The tuples that make up the Taproot tree, in depth first search order. A P2QRH v3 output's tree is given here too",
             {
                 {RPCResult::Type::OBJ, "tuple", /*optional=*/ true, "A single leaf script in the taproot tree",
                 {
@@ -1055,6 +1080,16 @@ const RPCResult decodepsbt_outputs{
         }},
     }
 };
+
+/** A P2QRH v3 key-path opening, as a PSBT carries it, in parts. */
+static UniValue QRH3OpeningToUniv(std::span<const unsigned char> opening)
+{
+    UniValue obj(UniValue::VOBJ);
+    obj.pushKV("scheme_id", int{opening[0]});
+    obj.pushKV("script_root", HexStr(opening.subspan(2, uint256::size())));
+    obj.pushKV("key", HexStr(opening.subspan(truenorth::QRH3_OPENING_MIN_SIZE)));
+    return obj;
+}
 
 static RPCHelpMan decodepsbt()
 {
@@ -1359,6 +1394,29 @@ static RPCHelpMan decodepsbt()
             in.pushKV("taproot_merkle_root", HexStr(input.m_tap_merkle_root));
         }
 
+        // P2QRH v3 opening
+        if (!input.m_qrh3_opening.empty()) {
+            in.pushKV("qrh3_opening", QRH3OpeningToUniv(input.m_qrh3_opening));
+        }
+
+        // P2QRH v3 leaf scripts
+        if (!input.m_qrh3_scripts.empty()) {
+            UniValue qrh3_scripts(UniValue::VARR);
+            for (const auto& [leaf, control_blocks] : input.m_qrh3_scripts) {
+                const auto& [script, leaf_ver] = leaf;
+                UniValue script_info(UniValue::VOBJ);
+                script_info.pushKV("script", HexStr(script));
+                script_info.pushKV("leaf_ver", leaf_ver);
+                UniValue control_blocks_univ(UniValue::VARR);
+                for (const auto& control_block : control_blocks) {
+                    control_blocks_univ.push_back(HexStr(control_block));
+                }
+                script_info.pushKV("control_blocks", std::move(control_blocks_univ));
+                qrh3_scripts.push_back(std::move(script_info));
+            }
+            in.pushKV("qrh3_scripts", std::move(qrh3_scripts));
+        }
+
         // Write MuSig2 fields
         if (!input.m_musig2_participants.empty()) {
             UniValue musig_pubkeys(UniValue::VARR);
@@ -1461,6 +1519,11 @@ static RPCHelpMan decodepsbt()
                 keypaths.push_back(std::move(keypath));
             }
             out.pushKV("bip32_derivs", std::move(keypaths));
+        }
+
+        // P2QRH v3 opening
+        if (!output.m_qrh3_opening.empty()) {
+            out.pushKV("qrh3_opening", QRH3OpeningToUniv(output.m_qrh3_opening));
         }
 
         // Taproot internal key

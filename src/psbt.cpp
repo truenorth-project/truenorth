@@ -8,6 +8,7 @@
 #include <node/types.h>
 #include <policy/policy.h>
 #include <script/signingprovider.h>
+#include <truenorth/qrh.h>
 #include <util/check.h>
 #include <util/strencodings.h>
 
@@ -137,6 +138,12 @@ void PSBTInput::FillSignatureData(SignatureData& sigdata) const
         sigdata.taproot_misc_pubkeys.emplace(pubkey, leaf_origin);
         sigdata.tap_pubkeys.emplace(Hash160(pubkey), pubkey);
     }
+    if (auto spenddata{QRH3SpendData::FromKeyPathOpening(m_qrh3_opening)}) {
+        sigdata.qrh3_spenddata = std::move(spenddata);
+    }
+    for (const auto& [leaf_script, control_blocks] : m_qrh3_scripts) {
+        sigdata.qrh3_scripts[leaf_script].insert(control_blocks.begin(), control_blocks.end());
+    }
     for (const auto& [hash, preimage] : ripemd160_preimages) {
         sigdata.ripemd160_preimages.emplace(std::vector<unsigned char>(hash.begin(), hash.end()), preimage);
     }
@@ -196,6 +203,12 @@ void PSBTInput::FromSignatureData(const SignatureData& sigdata)
     for (const auto& [pubkey, leaf_origin] : sigdata.taproot_misc_pubkeys) {
         m_tap_bip32_paths.emplace(pubkey, leaf_origin);
     }
+    if (sigdata.qrh3_spenddata) {
+        m_qrh3_opening = sigdata.qrh3_spenddata->Opening(truenorth::QRH3_SPEND_KEY_PATH);
+    }
+    for (const auto& [leaf_script, control_blocks] : sigdata.qrh3_scripts) {
+        m_qrh3_scripts[leaf_script].insert(control_blocks.begin(), control_blocks.end());
+    }
 }
 
 void PSBTInput::Merge(const PSBTInput& input)
@@ -223,6 +236,10 @@ void PSBTInput::Merge(const PSBTInput& input)
     if (m_tap_key_sig.empty() && !input.m_tap_key_sig.empty()) m_tap_key_sig = input.m_tap_key_sig;
     if (m_tap_internal_key.IsNull() && !input.m_tap_internal_key.IsNull()) m_tap_internal_key = input.m_tap_internal_key;
     if (m_tap_merkle_root.IsNull() && !input.m_tap_merkle_root.IsNull()) m_tap_merkle_root = input.m_tap_merkle_root;
+    if (m_qrh3_opening.empty() && !input.m_qrh3_opening.empty()) m_qrh3_opening = input.m_qrh3_opening;
+    for (const auto& [leaf_script, control_blocks] : input.m_qrh3_scripts) {
+        m_qrh3_scripts[leaf_script].insert(control_blocks.begin(), control_blocks.end());
+    }
 }
 
 void PSBTOutput::FillSignatureData(SignatureData& sigdata) const
@@ -252,6 +269,22 @@ void PSBTOutput::FillSignatureData(SignatureData& sigdata) const
         sigdata.taproot_misc_pubkeys.emplace(pubkey, leaf_origin);
         sigdata.tap_pubkeys.emplace(Hash160(pubkey), pubkey);
     }
+    if (auto spenddata{QRH3SpendData::FromKeyPathOpening(m_qrh3_opening)}) {
+        // A P2QRH v3 output's tree is in the BIP-371 tree field. It is used
+        // only if it is the tree the opening commits to.
+        if (!m_tap_tree.empty() && spenddata->pubkey.IsFullyValid()) {
+            TaprootBuilder builder;
+            for (const auto& [depth, leaf_ver, script] : m_tap_tree) {
+                builder.Add((int)depth, script, (int)leaf_ver, /*track=*/true);
+            }
+            assert(builder.IsComplete());
+            builder.Finalize(spenddata->pubkey);
+            if (builder.GetSpendData().merkle_root == spenddata->script_root) {
+                spenddata->tree = std::move(builder);
+            }
+        }
+        sigdata.qrh3_spenddata = std::move(spenddata);
+    }
 }
 
 void PSBTOutput::FromSignatureData(const SignatureData& sigdata)
@@ -274,6 +307,12 @@ void PSBTOutput::FromSignatureData(const SignatureData& sigdata)
     for (const auto& [pubkey, leaf_origin] : sigdata.taproot_misc_pubkeys) {
         m_tap_bip32_paths.emplace(pubkey, leaf_origin);
     }
+    if (sigdata.qrh3_spenddata) {
+        m_qrh3_opening = sigdata.qrh3_spenddata->Opening(truenorth::QRH3_SPEND_KEY_PATH);
+        if (sigdata.qrh3_spenddata->tree && sigdata.qrh3_spenddata->tree->HasScripts()) {
+            m_tap_tree = sigdata.qrh3_spenddata->tree->GetTreeTuples();
+        }
+    }
 }
 
 bool PSBTOutput::IsNull() const
@@ -291,6 +330,7 @@ void PSBTOutput::Merge(const PSBTOutput& output)
     if (witness_script.empty() && !output.witness_script.empty()) witness_script = output.witness_script;
     if (m_tap_internal_key.IsNull() && !output.m_tap_internal_key.IsNull()) m_tap_internal_key = output.m_tap_internal_key;
     if (m_tap_tree.empty() && !output.m_tap_tree.empty()) m_tap_tree = output.m_tap_tree;
+    if (m_qrh3_opening.empty() && !output.m_qrh3_opening.empty()) m_qrh3_opening = output.m_qrh3_opening;
 }
 
 bool PSBTInputSigned(const PSBTInput& input)
