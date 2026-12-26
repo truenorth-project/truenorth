@@ -207,8 +207,14 @@ class WalletQRH3Test(BitcoinTestFramework):
         two_step_txid = node.sendrawtransaction(finalized["hex"])
 
         self.log.info("Script-path spend by the wallet that holds a leaf key")
-        swept = tree.sendall(recipients=[destination], fee_rate=FEE_RATE + 10)
+        swept = tree.sendall(recipients=[destination], fee_rate=FEE_RATE)
         assert_equal(swept["complete"], True)
+        # Nobody can sign for H, so the wallet budgets for the script path
+        # and this spend pays the rate asked for as well.
+        entry = node.getmempoolentry(swept["txid"])
+        rate = entry["fees"]["base"] * COIN / entry["vsize"]
+        assert_greater_than_or_equal(rate, FEE_RATE)
+        assert_greater_than_or_equal(FEE_RATE + 0.5, rate)
         witness = self.witness_of(swept["txid"])
         assert_equal(len(witness), 4)
         assert_equal(len(witness[0]), 64)

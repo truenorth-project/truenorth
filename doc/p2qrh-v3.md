@@ -417,6 +417,11 @@ on any chain where a height is set.
 - Signing: by key path when the committed key can sign, otherwise through the
   smallest leaf that can be satisfied. Signatures use `SIGHASH_DEFAULT` unless
   another hash type is asked for.
+- Fees: the wallet budgets a key-path spend for a v3 input, as it does for
+  Taproot. Where the committed key is `H` it budgets the largest leaf of the
+  tree, with its control block and opening, since there is no key path. With
+  any other key that the wallet cannot sign for, a script-path spend pays
+  less than the rate asked for; give a higher rate.
 - Default address type: v2. A `qrh3()` descriptor has the same address type
   as `qrh()` (`bech32m-qrh`), so importing a pair as active makes a wallet's
   P2QRH addresses v3 addresses; new wallets create `qrh()`. Changing the
