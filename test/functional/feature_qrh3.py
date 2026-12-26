@@ -10,7 +10,9 @@ node1 never activates it, standing in for a node that has not upgraded.
 Before activation, consensus does not check v3 spends and policy refuses
 them. From the activation height, node0 enforces the v3 rules in blocks and
 accepts standard v3 spends into its mempool, while node1 still follows
-node0's chain and would also accept a block that breaks them.
+node0's chain and would also accept a block that breaks them. A block that
+breaks them is refused for the same reason with and without script-check
+threads.
 """
 
 from test_framework.key import (
@@ -191,6 +193,15 @@ class QRH3ActivationTest(BitcoinTestFramework):
         self.disconnect_nodes(0, 1)
         self.mine_block_with(self.nodes[1], bad_sig)
         assert_equal(self.nodes[1].getblockcount(), node.getblockcount() + 1)
+        assert_equal(node.getbestblockhash(), tip)
+
+        self.log.info("Without script-check threads, the block is refused for the same reason")
+        # -par=1 runs a block's script checks inline, where the reason depends
+        # on SCRIPT_VERIFY_QRH3 being a mandatory flag.
+        self.restart_node(0, extra_args=self.extra_args[0] + ["-par=1"])
+        assert_equal(node.getbestblockhash(), tip)
+        assert_raises_rpc_error(-25, "block-script-verify-flag-failed (Invalid Schnorr signature)",
+                                lambda: self.mine_block_with(node, bad_sig))
         assert_equal(node.getbestblockhash(), tip)
 
 

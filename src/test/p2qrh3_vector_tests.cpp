@@ -47,9 +47,9 @@ namespace {
 
 using Bytes = std::vector<unsigned char>;
 
-//! The consensus rules with v3 active. The mandatory flags do not include v3
-//! yet: no network has activated it.
-constexpr unsigned int CONSENSUS_FLAGS{MANDATORY_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_QRH3};
+//! The consensus rules with v3 active: the mandatory flags, v3 among them.
+constexpr unsigned int CONSENSUS_FLAGS{MANDATORY_SCRIPT_VERIFY_FLAGS};
+static_assert(CONSENSUS_FLAGS & SCRIPT_VERIFY_QRH3);
 
 UniValue LoadVectors()
 {

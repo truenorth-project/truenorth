@@ -97,6 +97,11 @@ static constexpr unsigned int MAX_DUST_OUTPUTS_PER_TX{1};
  *
  * Note that this does not affect consensus validity; see GetBlockScriptFlags()
  * for that.
+ *
+ * Every flag that GetBlockScriptFlags() can return has to be in this set, or
+ * CheckInputScripts() reports a script failure in a block as a policy
+ * failure. SCRIPT_VERIFY_QRH3 is therefore here, although blocks are checked
+ * against it only from the activation height.
  */
 static constexpr unsigned int MANDATORY_SCRIPT_VERIFY_FLAGS{SCRIPT_VERIFY_P2SH |
                                                              SCRIPT_VERIFY_DERSIG |
@@ -105,7 +110,8 @@ static constexpr unsigned int MANDATORY_SCRIPT_VERIFY_FLAGS{SCRIPT_VERIFY_P2SH |
                                                              SCRIPT_VERIFY_CHECKSEQUENCEVERIFY |
                                                              SCRIPT_VERIFY_WITNESS |
                                                              SCRIPT_VERIFY_TAPROOT |
-                                                             SCRIPT_VERIFY_QRH};
+                                                             SCRIPT_VERIFY_QRH |
+                                                             SCRIPT_VERIFY_QRH3};
 
 /**
  * Standard script verification flags that standard transactions will comply
@@ -126,8 +132,7 @@ static constexpr unsigned int STANDARD_SCRIPT_VERIFY_FLAGS{MANDATORY_SCRIPT_VERI
                                                              SCRIPT_VERIFY_CONST_SCRIPTCODE |
                                                              SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_TAPROOT_VERSION |
                                                              SCRIPT_VERIFY_DISCOURAGE_OP_SUCCESS |
-                                                             SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PUBKEYTYPE |
-                                                             SCRIPT_VERIFY_QRH3};
+                                                             SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PUBKEYTYPE};
 
 /** For convenience, standard but not mandatory verify flags. */
 static constexpr unsigned int STANDARD_NOT_MANDATORY_VERIFY_FLAGS{STANDARD_SCRIPT_VERIFY_FLAGS & ~MANDATORY_SCRIPT_VERIFY_FLAGS};
