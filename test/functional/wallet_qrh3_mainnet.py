@@ -76,6 +76,9 @@ class WalletQRH3MainnetTest(BitcoinTestFramework):
         assert_raises_rpc_error(-6, not_active, seed.sendtoaddress, address, 1)
         assert_raises_rpc_error(-6, not_active, seed.sendmany, "", {seed.getnewaddress(): 1, address: 1})
         assert_raises_rpc_error(-4, not_active, seed.walletcreatefundedpsbt, [], [{address: 1}])
+        # sendall builds its transaction without coin selection.
+        assert_raises_rpc_error(-4, not_active, seed.sendall, [address])
+        assert_raises_rpc_error(-4, not_active, seed.sendall, [{address: 1}, seed.getnewaddress()])
         # The refusal is about the address: paying a v2 address gets as far as
         # finding that this wallet has no coins.
         v2_address = seed.getnewaddress()

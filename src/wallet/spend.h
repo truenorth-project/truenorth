@@ -231,6 +231,11 @@ util::Result<CreatedTransactionResult> CreateTransaction(CWallet& wallet, const 
  * calling CreateTransaction();
  */
 util::Result<CreatedTransactionResult> FundTransaction(CWallet& wallet, const CMutableTransaction& tx, const std::vector<CRecipient>& recipients, std::optional<unsigned int> change_pos, bool lockUnspents, CCoinControl);
+
+/** Until P2QRH v3 activates, consensus does not protect v3 outputs, so on
+ *  mainnet the wallet does not pay to one before then, as a recipient or as
+ *  change. Returns the error if dest is such an output. */
+std::optional<bilingual_str> RefuseQRH3Payment(const CWallet& wallet, const CTxDestination& dest);
 } // namespace wallet
 
 #endif // BITCOIN_WALLET_SPEND_H

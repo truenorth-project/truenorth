@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <chainparams.h>
 #include <consensus/amount.h>
 #include <policy/fees.h>
 #include <script/solver.h>
@@ -110,6 +111,37 @@ BOOST_FIXTURE_TEST_CASE(wallet_duplicated_preset_inputs_test, TestChain100Setup)
     // Second case, don't use 'subtract_fee_from_outputs'.
     recipients[0].fSubtractFeeFromAmount = false;
     BOOST_CHECK(!CreateTransaction(*wallet, recipients, /*change_pos=*/std::nullopt, coin_control));
+}
+
+BOOST_FIXTURE_TEST_CASE(qrh3_change_waits_for_activation_on_mainnet, TestChain100Setup)
+{
+    // The wallet's rule reads the selected chain, so mainnet is selected over
+    // the regtest chain that provides the coin.
+    CreateAndProcessBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
+    auto wallet = CreateSyncedWallet(*m_node.chain, WITH_LOCK(Assert(m_node.chainman)->GetMutex(), return m_node.chainman->ActiveChain()), coinbaseKey);
+    const CAmount coin{m_coinbase_txns.at(0)->vout[0].nValue};
+
+    const auto create = [&](const CTxDestination& change, CAmount amount, bool subtract_fee) {
+        CCoinControl coin_control;
+        coin_control.m_feerate.emplace(10000);
+        coin_control.fOverrideFeeRate = true;
+        coin_control.destChange = change;
+        return CreateTransaction(*wallet, {{PubKeyDestination({}), amount, subtract_fee}}, /*change_pos=*/std::nullopt, coin_control);
+    };
+    const CTxDestination v2{WitnessV2QRH{uint256::ONE}};
+    const CTxDestination v3{WitnessV3QRH{uint256::ONE}};
+
+    BOOST_CHECK(create(v3, coin / 2, false)); // a test chain, at any time
+    SelectParams(ChainType::MAIN);
+    const auto refused{create(v3, coin / 2, false)};
+    BOOST_REQUIRE(!refused);
+    BOOST_CHECK(util::ErrorString(refused).original.starts_with("P2QRH v3 is not active on this network"));
+    BOOST_CHECK(create(v2, coin / 2, false));
+    // Without a change output there is nothing to refuse.
+    const auto no_change{create(v3, coin, true)};
+    BOOST_REQUIRE(no_change);
+    BOOST_CHECK(!no_change->change_pos);
+    SelectParams(ChainType::REGTEST);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

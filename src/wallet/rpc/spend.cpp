@@ -1441,6 +1441,14 @@ RPCHelpMan sendall()
                 }
             }
 
+            for (const auto& recipient : recipient_key_value_pairs.getValues()) {
+                for (const auto& address : recipient.getKeys()) {
+                    if (const auto refused{RefuseQRH3Payment(*pwallet, DecodeDestination(address))}) {
+                        throw JSONRPCError(RPC_WALLET_ERROR, refused->original);
+                    }
+                }
+            }
+
             if (addresses_without_amount.size() == 0) {
                 throw JSONRPCError(RPC_INVALID_PARAMETER, "Must provide at least one address without a specified amount");
             }
