@@ -58,6 +58,13 @@ class WalletQRH3MainnetTest(BitcoinTestFramework):
             assert_equal(result["error"]["code"], -4)
             assert "P2QRH v3 is not active on this network" in result["error"]["message"], result["error"]["message"]
 
+        self.log.info("The wallet does not make them from its own key either")
+        seed = node.get_wallet_rpc("seed")
+        assert_raises_rpc_error(-4, "P2QRH v3 is not active on this network. A descriptor for v3 outputs cannot be created before it activates",
+                                seed.createwalletdescriptor, "bech32m-qrh", {"qrh_version": 3})
+        assert not any(d["desc"].startswith("qrh3(") for d in seed.listdescriptors()["descriptors"])
+        assert seed.getnewaddress(address_type="bech32m-qrh").startswith("north1z")
+
         self.log.info("So is a v3 address, in a watch-only wallet")
         address = node.deriveaddresses(node.getdescriptorinfo(f"qrh3({xprv}/0/0)")["descriptor"])[0]
         assert address.startswith("north1r"), address
@@ -69,7 +76,6 @@ class WalletQRH3MainnetTest(BitcoinTestFramework):
         assert "P2QRH v3 is not active on this network" in result["error"]["message"], result["error"]["message"]
 
         self.log.info("The wallet does not pay to a v3 address")
-        seed = node.get_wallet_rpc("seed")
         not_active = "P2QRH v3 is not active on this network. Coins sent to a v3 address before it activates can be spent by any miner"
         # sendtoaddress and sendmany report any failure to create the
         # transaction under the code for insufficient funds.

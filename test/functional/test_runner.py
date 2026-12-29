@@ -130,6 +130,7 @@ BASE_SCRIPTS = [
     'feature_assumevalid.py',
     'wallet_taproot.py',
     'wallet_qrh3.py',
+    'wallet_qrh3_createdescriptor.py',
     'wallet_qrh3_mainnet.py',
     'feature_bip68_sequence.py',
     'rpc_packages.py',

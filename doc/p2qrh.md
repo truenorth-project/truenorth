@@ -261,6 +261,8 @@ are in [`doc/design/p2qrh-upgrade-path.md`](design/p2qrh-upgrade-path.md).
    chains (`src/wallet/walletutil.cpp`). Purpose
    `88h` is TrueNorth-specific and not registered as a BIP. Recovery tools and other
    wallets must scan this path to find P2QRH funds from a TrueNorth seed.
+   P2QRH v3 outputs use purpose `89h`
+   ([`doc/p2qrh-v3.md`](p2qrh-v3.md#derivation-path)).
 5. **Fallback when a wallet has no P2QRH descriptor.** External signers
    (hardware wallets via HWI) and wallets built from imported descriptors
    usually have no `qrh()` descriptor, because current devices don't support

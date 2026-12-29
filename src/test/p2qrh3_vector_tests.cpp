@@ -120,8 +120,8 @@ std::string TaggedHashHex(const std::string& tag, const std::string& message_hex
     return HexStr((HashWriter{TaggedHash(tag)} << std::span<const uint8_t>{message}).GetSHA256());
 }
 
-//! The vectors write hardened steps as "88h", as descriptors do;
-//! ParseHDKeypath only takes "88'".
+//! The vectors write hardened steps as "89h", as descriptors do;
+//! ParseHDKeypath only takes "89'".
 std::vector<uint32_t> ParsePath(std::string path_str)
 {
     std::replace(path_str.begin(), path_str.end(), 'h', '\'');
@@ -385,6 +385,9 @@ BOOST_AUTO_TEST_CASE(p2qrh3_derivation_vectors)
     for (const auto& entry : derivation["chains"].getValues()) {
         SelectParams(ChainTypeFromString(entry["chain"].get_str()).value());
         BOOST_CHECK_EQUAL(EncodeExtKey(master), entry["rootXprv"].get_str());
+        // The path of doc/p2qrh-v3.md "Derivation path": purpose 89h, the
+        // coin type the wallet uses for v2 on this chain, account 0.
+        BOOST_CHECK_EQUAL(entry["accountPath"].get_str(), Params().IsTestChain() ? "m/89h/1h/0h" : "m/89h/1867h/0h");
         const CExtKey account{DeriveExtKey(master, entry["accountPath"].get_str())};
         BOOST_CHECK_EQUAL(EncodeExtKey(account), entry["accountXprv"].get_str());
         BOOST_CHECK_EQUAL(EncodeExtPubKey(account.Neuter()), entry["accountXpub"].get_str());

@@ -344,6 +344,8 @@ public:
 
     //! Setup descriptors based on the given CExtkey
     bool SetupDescriptorGeneration(WalletBatch& batch, const CExtKey& master_key, OutputType addr_type, bool internal);
+    //! Setup the given descriptor, which must derive from master_key
+    bool SetupDescriptorGeneration(WalletBatch& batch, const CExtKey& master_key, const WalletDescriptor& descriptor);
 
     bool HavePrivateKeys() const override;
     bool HasPrivKey(const CKeyID& keyid) const EXCLUSIVE_LOCKS_REQUIRED(cs_desc_man);
