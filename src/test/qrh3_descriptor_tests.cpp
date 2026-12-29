@@ -546,6 +546,18 @@ BOOST_AUTO_TEST_CASE(qrh3_signing)
         BOOST_CHECK_EQUAL(stack[3].size(), truenorth::QRH3_SCRIPT_PATH_OPENING_SIZE);
         const uint256 key_hash{KeyHash(XOnlyPubKey::NUMS_H)};
         BOOST_CHECK(Bytes(stack[3].begin() + 34, stack[3].end()) == Bytes(key_hash.begin(), key_hash.end()));
+        // The size the wallet budgets for is a script path's, since nobody
+        // can sign for H: a signature, the script, a control block of one
+        // node and the opening, each with its length prefix.
+        const int64_t budget{(1 + 65) + (1 + 34) + (1 + 33) + (1 + 66)};
+        BOOST_CHECK(desc->MaxSatisfactionWeight(true) == budget);
+        BOOST_CHECK(desc->MaxSatisfactionElems() == 4);
+        BOOST_CHECK_LE(static_cast<int64_t>(GetSerializeSize(stack)) - 1, budget);
+        BOOST_CHECK_GT(static_cast<int64_t>(GetSerializeSize(stack)) - 1, KEY_PATH_SATISFACTION);
+        // The descriptor the wallet infers for the coin gives the same.
+        const auto inferred{InferDescriptor(script, out)};
+        BOOST_CHECK(inferred->MaxSatisfactionWeight(true) == budget);
+        BOOST_CHECK(inferred->MaxSatisfactionElems() == 4);
     }
 
     // A leaf that needs two signatures (BIP-342's OP_CHECKSIGADD).
@@ -561,6 +573,13 @@ BOOST_AUTO_TEST_CASE(qrh3_signing)
         BOOST_CHECK_EQUAL(stack[0].size(), 64U);
         BOOST_CHECK_EQUAL(stack[1].size(), 64U);
         BOOST_CHECK(stack[3] == Bytes{truenorth::QRH3_LEAF_TAPSCRIPT});
+        // Two signatures, the 70-byte script, a one-byte control block and
+        // the opening.
+        const int64_t budget{2 * (1 + 65) + (1 + 70) + (1 + 1) + (1 + 66)};
+        BOOST_CHECK_EQUAL(stack[2].size(), 70U);
+        BOOST_CHECK(desc->MaxSatisfactionWeight(true) == budget);
+        BOOST_CHECK(desc->MaxSatisfactionElems() == 5);
+        BOOST_CHECK_LE(static_cast<int64_t>(GetSerializeSize(stack)) - 1, budget);
     }
 
     // When the committed key can sign, the key path is used although a leaf
@@ -572,6 +591,9 @@ BOOST_AUTO_TEST_CASE(qrh3_signing)
         desc->ExpandPrivate(0, keys, out);
         BOOST_REQUIRE(SignAndVerify(script, out, stack));
         BOOST_CHECK_EQUAL(stack.size(), 2U);
+        // And the key path is what the wallet budgets for.
+        BOOST_CHECK(desc->MaxSatisfactionWeight(true) == KEY_PATH_SATISFACTION);
+        BOOST_CHECK(desc->MaxSatisfactionElems() == 2);
     }
 
     // rawqrh3() signs by key path, with the root it was given.
@@ -597,6 +619,86 @@ BOOST_AUTO_TEST_CASE(qrh3_signing)
         inferred->ExpandPrivate(0, out, inferred_out);
         BOOST_REQUIRE(SignAndVerify(script, inferred_out, stack));
         BOOST_CHECK_EQUAL(stack.size(), 2U);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(qrh3_satisfaction_size)
+{
+    // What the wallet budgets for a v3 input. With the unspendable key H
+    // there is no key path, so it is the largest leaf: its inputs, its
+    // script, the control block of 1 + 32 * depth bytes and the 66-byte
+    // opening, each with its length prefix. With any other key it is the
+    // key path, whether or not there is a tree.
+    const std::string unspendable{HexStr(XOnlyPubKey::NUMS_H)};
+    const std::string key{XOnlyHex(FixedKey(0x71).GetPubKey())};
+    const auto pk = [](unsigned char fill) { return "pk(" + XOnlyHex(FixedKey(fill).GetPubKey()) + ")"; };
+    const std::string multi{"multi_a(2," + XOnlyHex(FixedKey(0x74).GetPubKey()) + "," + XOnlyHex(FixedKey(0x75).GetPubKey()) + "," + XOnlyHex(FixedKey(0x76).GetPubKey()) + ")"};
+    const int64_t opening{1 + 66};
+    const int64_t pk_inputs{1 + 65}, pk_script{1 + 34};
+    // Two signatures and an empty element; three keys, the threshold and
+    // OP_NUMEQUAL.
+    const int64_t multi_inputs{2 * (1 + 65) + 1}, multi_script{1 + 104};
+
+    // A chain of nine leaves, the last two at depth 8: their control blocks
+    // are 257 bytes, whose length takes three bytes.
+    std::string chain{pk(0x80)};
+    for (unsigned char i{1}; i <= 8; ++i)
+        chain = "{" + pk(0x80 + i) + "," + chain + "}";
+
+    const std::vector<std::tuple<std::string, int64_t, int64_t>> cases{
+        // No tree: the key path, though nobody can sign for H.
+        {"qrh3(" + unspendable + ")", KEY_PATH_SATISFACTION, 2},
+        {"qrh3(" + unspendable + "," + pk(0x72) + ")", pk_inputs + pk_script + (1 + 1) + opening, 4},
+        {"qrh3(" + unspendable + ",{" + pk(0x72) + "," + pk(0x73) + "})", pk_inputs + pk_script + (1 + 33) + opening, 4},
+        // The largest leaf, here the deepest one.
+        {"qrh3(" + unspendable + ",{" + pk(0x72) + ",{" + pk(0x73) + "," + multi + "}})", multi_inputs + multi_script + (1 + 65) + opening, 6},
+        // The largest leaf is not always the deepest: multi_a at depth 1
+        // against pk() at depth 2.
+        {"qrh3(" + unspendable + ",{" + multi + ",{" + pk(0x72) + "," + pk(0x73) + "}})", multi_inputs + multi_script + (1 + 33) + opening, 6},
+        {"qrh3(" + unspendable + "," + chain + ")", pk_inputs + pk_script + (3 + 257) + opening, 4},
+        // Another key is assumed able to sign.
+        {"qrh3(" + key + ")", KEY_PATH_SATISFACTION, 2},
+        {"qrh3(" + key + ",{" + pk(0x72) + "," + multi + "})", KEY_PATH_SATISFACTION, 2},
+        {"rawqrh3(" + unspendable + "," + std::string(64, 'c') + ")", KEY_PATH_SATISFACTION, 2},
+    };
+    for (const auto& [str, weight, elems] : cases) {
+        FlatSigningProvider keys, out;
+        const auto desc{ParseOne(str, keys)};
+        BOOST_CHECK_MESSAGE(desc->MaxSatisfactionWeight(true) == weight, str << ": " << desc->MaxSatisfactionWeight(true).value_or(-1) << " != " << weight);
+        BOOST_CHECK_MESSAGE(desc->MaxSatisfactionElems() == elems, str << ": " << desc->MaxSatisfactionElems().value_or(-1) << " != " << elems);
+        // The wallet sizes a coin from the descriptor it infers for it.
+        const CScript script{ExpandAt(*desc, 0, keys, out)};
+        const auto inferred{InferDescriptor(script, out)};
+        BOOST_CHECK_MESSAGE(inferred->MaxSatisfactionWeight(true) == weight, "inferred " << inferred->ToString());
+        BOOST_CHECK_MESSAGE(inferred->MaxSatisfactionElems() == elems, "inferred " << inferred->ToString());
+    }
+
+    // A miniscript leaf: a signature and a relative lock time.
+    {
+        FlatSigningProvider keys, out;
+        const auto desc{ParseOne("qrh3(" + unspendable + ",and_v(v:" + pk(0x72) + ",older(10)))", keys)};
+        const CScript script{ExpandAt(*desc, 0, keys, out)};
+        QRH3SpendData spenddata;
+        BOOST_REQUIRE(out.GetQRH3SpendData(CommitmentOf(script), spenddata));
+        BOOST_REQUIRE(spenddata.tree);
+        const auto scripts{spenddata.tree->GetSpendData().scripts};
+        BOOST_REQUIRE_EQUAL(scripts.size(), 1U);
+        const int64_t leaf_script_size{static_cast<int64_t>(scripts.begin()->first.first.size())};
+        BOOST_CHECK(desc->MaxSatisfactionWeight(true) == (1 + 65) + (1 + leaf_script_size) + (1 + 1) + opening);
+        BOOST_CHECK(desc->MaxSatisfactionElems() == 4);
+    }
+
+    // An extended key that holds H gives keys nobody can sign for either,
+    // but the descriptor inferred for a coin names only the derived key: the
+    // key path is assumed, as for any key but H itself.
+    {
+        CExtPubKey holder{};
+        holder.chaincode = uint256{0x5a};
+        holder.pubkey = XOnlyPubKey::NUMS_H.GetEvenCorrespondingCPubKey();
+        FlatSigningProvider keys;
+        const auto desc{ParseOne("qrh3(" + EncodeExtPubKey(holder) + "/0/*," + pk(0x72) + ")", keys)};
+        BOOST_CHECK(desc->MaxSatisfactionWeight(true) == KEY_PATH_SATISFACTION);
+        BOOST_CHECK(desc->MaxSatisfactionElems() == 2);
     }
 }
 
