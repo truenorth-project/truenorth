@@ -2,7 +2,6 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-#include <addresstype.h>
 #include <coins.h>
 #include <crypto/sha256.h>
 #include <hash.h>
@@ -23,9 +22,11 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -228,12 +229,17 @@ FUZZ_TARGET(qrh_spend, .init = initialize_qrh)
     const auto inputs{provider.ConsumeIntegralInRange<unsigned int>(1, 3)};
     spend.in = provider.ConsumeIntegralInRange<unsigned int>(0, inputs - 1);
     for (unsigned int i{0}; i < inputs; ++i) {
-        spend.tx.vin.emplace_back(Txid::FromUint256(ConsumeUInt256(provider)), i, CScript{}, provider.ConsumeIntegral<uint32_t>());
-        spend.spent.emplace_back(ConsumeMoney(provider), i == spend.in ?
+        const Txid txid{Txid::FromUint256(ConsumeUInt256(provider))};
+        spend.tx.vin.emplace_back(txid, i, CScript{}, provider.ConsumeIntegral<uint32_t>());
+        const CAmount amount{ConsumeMoney(provider)};
+        spend.spent.emplace_back(amount, i == spend.in ?
             CScript{} << CScript::EncodeOP_N(version) << ToByteVector(program) : ConsumeScript(provider));
     }
     const auto outputs{provider.ConsumeIntegralInRange<unsigned int>(1, 3)};
-    for (unsigned int i{0}; i < outputs; ++i) spend.tx.vout.emplace_back(ConsumeMoney(provider), ConsumeScript(provider));
+    for (unsigned int i{0}; i < outputs; ++i) {
+        const CAmount amount{ConsumeMoney(provider)};
+        spend.tx.vout.emplace_back(amount, ConsumeScript(provider));
+    }
 
     // The signature
     const auto hash_type{provider.PickValueInArray<uint8_t>({0, 1, 2, 3, 0x81, 0x82, 0x83})};
@@ -330,8 +336,16 @@ FUZZ_TARGET(qrh_spend, .init = initialize_qrh)
             [&] { if (!stack.empty()) if (auto& item{pick()}; !item.empty()) item.pop_back(); },
             [&] { if (!stack.empty()) pick() = ConsumeRandomLengthByteVector(provider, 200); },
             [&] { if (!stack.empty()) stack.erase(stack.begin() + provider.ConsumeIntegralInRange<size_t>(0, stack.size() - 1)); },
-            [&] { stack.insert(stack.begin() + provider.ConsumeIntegralInRange<size_t>(0, stack.size()), ConsumeRandomLengthByteVector(provider, 200)); },
-            [&] { if (!stack.empty()) std::swap(pick(), pick()); },
+            [&] {
+                const auto pos{provider.ConsumeIntegralInRange<size_t>(0, stack.size())};
+                stack.insert(stack.begin() + pos, ConsumeRandomLengthByteVector(provider, 200));
+            },
+            [&] {
+                if (stack.empty()) return;
+                auto& first{pick()};
+                auto& second{pick()};
+                std::swap(first, second);
+            },
             [&] { spend.spent[provider.ConsumeIntegralInRange<size_t>(0, inputs - 1)].nValue = ConsumeMoney(provider); },
             [&] { spend.spent[provider.ConsumeIntegralInRange<size_t>(0, inputs - 1)].scriptPubKey = ConsumeScript(provider); },
             [&] { spend.spent[spend.in].scriptPubKey[provider.ConsumeIntegralInRange<size_t>(0, spend.spent[spend.in].scriptPubKey.size() - 1)] ^= provider.ConsumeIntegral<uint8_t>(); },

@@ -133,6 +133,8 @@ class SendallTest(BitcoinTestFramework):
                 self.wallet.sendall,
                 [{self.recipient: 5}]
             )
+        assert_raises_rpc_error(-8, "Invalid parameter, key-value pair not an object as expected",
+                self.wallet.sendall, [[self.recipient], self.remainder_target])
 
     @cleanup
     def sendall_duplicate_recipient(self):

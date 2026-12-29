@@ -1442,6 +1442,7 @@ RPCHelpMan sendall()
             }
 
             for (const auto& recipient : recipient_key_value_pairs.getValues()) {
+                if (!recipient.isObject()) continue; // refused by ConstructTransaction
                 for (const auto& address : recipient.getKeys()) {
                     if (const auto refused{RefuseQRH3Payment(*pwallet, DecodeDestination(address))}) {
                         throw JSONRPCError(RPC_WALLET_ERROR, refused->original);

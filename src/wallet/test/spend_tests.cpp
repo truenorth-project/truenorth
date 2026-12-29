@@ -116,7 +116,8 @@ BOOST_FIXTURE_TEST_CASE(wallet_duplicated_preset_inputs_test, TestChain100Setup)
 BOOST_FIXTURE_TEST_CASE(qrh3_change_waits_for_activation_on_mainnet, TestChain100Setup)
 {
     // The wallet's rule reads the selected chain, so mainnet is selected over
-    // the regtest chain that provides the coin.
+    // the regtest chain that provides the coin. SelectParams destroys the
+    // parameters m_node.chainman refers to, so don't use it after that.
     CreateAndProcessBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
     auto wallet = CreateSyncedWallet(*m_node.chain, WITH_LOCK(Assert(m_node.chainman)->GetMutex(), return m_node.chainman->ActiveChain()), coinbaseKey);
     const CAmount coin{m_coinbase_txns.at(0)->vout[0].nValue};
