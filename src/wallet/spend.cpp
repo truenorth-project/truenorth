@@ -1054,6 +1054,15 @@ bool IsDust(const CRecipient& recipient, const CFeeRate& dustRelayFee)
     return ::IsDust(CTxOut(recipient.nAmount, GetScriptForDestination(recipient.dest)), dustRelayFee);
 }
 
+std::optional<bilingual_str> RefuseQRH3Payment(const CWallet& wallet, const CTxDestination& dest)
+{
+    if (!std::holds_alternative<WitnessV3QRH>(dest) ||
+        CanCreateQRH3Outputs(Params().IsTestChain(), Params().GetConsensus().QRH3Height, wallet.chain().getHeight())) {
+        return std::nullopt;
+    }
+    return _("P2QRH v3 is not active on this network. Coins sent to a v3 address before it activates can be spent by any miner");
+}
+
 static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         CWallet& wallet,
         const std::vector<CRecipient>& vecSend,
@@ -1087,12 +1096,7 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     ReserveDestination reservedest(&wallet, change_type);
     unsigned int outputs_to_subtract_fee_from = 0; // The number of outputs which we are subtracting the fee from
     for (const auto& recipient : vecSend) {
-        // Until P2QRH v3 activates, consensus does not protect v3 outputs,
-        // so on mainnet the wallet does not pay to one before then.
-        if (std::holds_alternative<WitnessV3QRH>(recipient.dest) &&
-            !CanCreateQRH3Outputs(Params().IsTestChain(), Params().GetConsensus().QRH3Height, wallet.chain().getHeight())) {
-            return util::Error{_("P2QRH v3 is not active on this network. Coins sent to a v3 address before it activates can be spent by any miner")};
-        }
+        if (const auto refused{RefuseQRH3Payment(wallet, recipient.dest)}) return util::Error{*refused};
         if (IsDust(recipient, wallet.chain().relayDustFee())) {
             return util::Error{_("Transaction amount too small")};
         }
@@ -1239,6 +1243,11 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
             return util::Error{_("Transaction change output index out of range")};
         }
         txNew.vout.insert(txNew.vout.begin() + *change_pos, newTxOut);
+        // The change address can be one the caller chose, or v3 because the
+        // wallet moved to v3 before a reorg to below its activation.
+        CTxDestination change_dest;
+        ExtractDestination(scriptChange, change_dest);
+        if (const auto refused{RefuseQRH3Payment(wallet, change_dest)}) return util::Error{*refused};
     } else {
         change_pos = std::nullopt;
     }
