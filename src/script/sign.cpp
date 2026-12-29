@@ -395,15 +395,87 @@ static bool SignTaproot(const SigningProvider& provider, const BaseSignatureCrea
 
 /** Sign a P2QRH v3 output (doc/p2qrh-v3.md): by key path if the committed
  *  key can sign, otherwise through the smallest satisfiable leaf of its
- *  script tree. The witness ends with the opening, which names the path. */
+ *  script tree. The witness ends with the opening, which names the path.
+ *
+ *  What the output commits to comes from the descriptor that generated it
+ *  or, for a signer or finalizer without the descriptor, from the signature
+ *  data, which a PSBT fills from its P2QRH v3 fields. Either way it is left
+ *  in the signature data, for an updater to write to the PSBT. */
+static bool SignQRH(const SigningProvider& provider, const BaseSignatureCreator& creator, const uint256& commitment, SignatureData& sigdata, std::vector<valtype>& result)
+{
+    // The (scheme_id, pubkey) pair the commitment was made from. A wallet
+    // that holds the descriptor knows it. A signer that does not takes it
+    // from the signature data, where a PSBT's P2QRH v2 key field put it, and
+    // uses it only if it is this output's. See doc/p2qrh.md.
+    QRHSpendData spenddata;
+    if (provider.GetQRHSpendData(commitment, spenddata)) {
+        sigdata.qrh_spenddata = spenddata;
+    } else if (sigdata.qrh_spenddata && sigdata.qrh_spenddata->Commitment() == commitment) {
+        spenddata = *sigdata.qrh_spenddata;
+    } else {
+        // Nothing known, or data that is not this output's.
+        sigdata.qrh_spenddata.reset();
+        return false;
+    }
+    // Only Schnorr is supported at this stage; PQ schemes plug in via
+    // additional scheme_id branches when they activate.
+    if (spenddata.scheme_id != truenorth::QRH_SCHEME_SCHNORR) return false;
+
+    // Record where the key comes from, as for a Taproot internal key: with
+    // no leaf hashes.
+    {
+        KeyOriginInfo info;
+        if (provider.GetKeyOriginByXOnly(spenddata.internal_key, info)) {
+            sigdata.taproot_misc_pubkeys.try_emplace(spenddata.internal_key, std::set<uint256>(), info);
+        }
+    }
+
+    // One BIP-340 signature by the raw x-only key (no Taproot tweak) over
+    // the BIP-341 key-path message. As for Taproot and v3, it is kept in the
+    // signature data, so that a PSBT carries it (in BIP-371's key path
+    // signature field) from the wallet that signs to one that finalizes.
+    if (sigdata.taproot_key_path_sig.size() == 0) {
+        std::vector<unsigned char> sig;
+        if (creator.CreateSchnorrSig(provider, sig, spenddata.internal_key, /*leaf_hash=*/nullptr, /*merkle_root=*/nullptr, SigVersion::TAPROOT)) {
+            sigdata.taproot_key_path_sig = sig;
+        }
+    }
+    if (sigdata.taproot_key_path_sig.size() == 0) return false;
+    // Witness stack, bottom to top: [signature, pubkey, scheme_id].
+    result = Vector(sigdata.taproot_key_path_sig, valtype(spenddata.internal_key.begin(), spenddata.internal_key.end()), valtype{spenddata.scheme_id});
+    return true;
+}
+
 static bool SignQRH3(const SigningProvider& provider, const BaseSignatureCreator& creator, const uint256& commitment, SignatureData& sigdata, std::vector<valtype>& result)
 {
-    // The wallet learns what the commitment was constructed from when a
-    // descriptor generates the output.
     QRH3SpendData spenddata;
-    if (!provider.GetQRH3SpendData(commitment, spenddata)) return false;
+    if (provider.GetQRH3SpendData(commitment, spenddata)) {
+        sigdata.qrh3_spenddata = spenddata;
+    } else if (sigdata.qrh3_spenddata && sigdata.qrh3_spenddata->Commitment() == commitment) {
+        spenddata = *sigdata.qrh3_spenddata;
+    } else {
+        // Nothing known, or data that is not this output's.
+        sigdata.qrh3_spenddata.reset();
+        return false;
+    }
+    if (spenddata.tree) {
+        for (const auto& [leaf, control_blocks] : spenddata.tree->GetSpendData().scripts) {
+            for (const auto& control_block : control_blocks) {
+                sigdata.qrh3_scripts[leaf].insert(QRH3ControlBlock(control_block));
+            }
+        }
+    }
     // Only Schnorr is active; see the scheme registry.
     if (spenddata.scheme_id != truenorth::QRH_SCHEME_SCHNORR) return false;
+
+    // Record where the committed key comes from, as for a Taproot internal
+    // key: with no leaf hashes.
+    {
+        KeyOriginInfo info;
+        if (provider.GetKeyOriginByXOnly(spenddata.pubkey, info)) {
+            sigdata.taproot_misc_pubkeys.try_emplace(spenddata.pubkey, std::set<uint256>(), info);
+        }
+    }
 
     // Key path: one BIP-340 signature by the committed key, which is not
     // tweaked, over the BIP-341 key-path message. As for Taproot, the
@@ -421,15 +493,27 @@ static bool SignQRH3(const SigningProvider& provider, const BaseSignatureCreator
         return true;
     }
 
-    // Script path: [inputs] [script] [control] [opening].
-    if (!spenddata.tree) return false;
+    // Script path: [inputs] [script] [control] [opening]. A leaf that came
+    // with a PSBT is used only if its control block leads to the committed
+    // script root.
     std::vector<valtype> smallest_result_stack;
-    for (const auto& [key, control_blocks] : spenddata.tree->GetSpendData().scripts) {
+    for (const auto& [key, control_blocks] : sigdata.qrh3_scripts) {
         const auto& [script, leaf_ver] = key;
+        const uint256 leaf_hash{ComputeTapleafHash(leaf_ver, script)};
+        // The smallest control block of this leaf that leads to the root.
+        const valtype* control_block{nullptr};
+        for (const valtype& control : control_blocks) {
+            if (IsValidQRH3ControlBlockSize(control.size()) && control[0] == leaf_ver &&
+                ComputeQRH3ScriptRoot(control, leaf_hash) == spenddata.script_root) {
+                control_block = &control;
+                break;
+            }
+        }
+        if (!control_block) continue;
         std::vector<valtype> result_stack;
         if (SignTaprootScript(provider, creator, sigdata, leaf_ver, script, result_stack)) {
             result_stack.emplace_back(std::begin(script), std::end(script));
-            result_stack.push_back(QRH3ControlBlock(*control_blocks.begin())); // the smallest control block
+            result_stack.push_back(*control_block);
             result_stack.push_back(spenddata.Opening(truenorth::QRH3_SPEND_SCRIPT_PATH));
             if (smallest_result_stack.size() == 0 ||
                 GetSerializeSize(result_stack) < GetSerializeSize(smallest_result_stack)) {
@@ -526,30 +610,8 @@ static bool SignStep(const SigningProvider& provider, const BaseSignatureCreator
     case TxoutType::WITNESS_V1_TAPROOT:
         return SignTaproot(provider, creator, WitnessV1Taproot(XOnlyPubKey{vSolutions[0]}), sigdata, ret);
 
-    case TxoutType::WITNESS_V2_QRH: {
-        // P2QRH key-path spend. Look up the (scheme_id, pubkey, script_root)
-        // triple that the commitment was constructed from; the wallet learns
-        // this when the descriptor generated the output. See doc/p2qrh.md.
-        const uint256 commitment{vSolutions[0]};
-        QRHSpendData spenddata;
-        if (!provider.GetQRHSpendData(commitment, spenddata)) return false;
-        // Only Schnorr is supported at this stage; PQ schemes plug in via
-        // additional scheme_id branches when they activate.
-        if (spenddata.scheme_id != truenorth::QRH_SCHEME_SCHNORR) return false;
-        std::vector<unsigned char> sig;
-        // No taproot tweak — QRH signs with the raw x-only key. Pass nullptr
-        // for both leaf_hash and merkle_root.
-        if (!creator.CreateSchnorrSig(provider, sig, spenddata.internal_key,
-                                       /*leaf_hash=*/nullptr, /*merkle_root=*/nullptr,
-                                       SigVersion::TAPROOT)) {
-            return false;
-        }
-        // Witness stack, bottom to top: [signature, pubkey, scheme_id].
-        ret.emplace_back(std::move(sig));
-        ret.emplace_back(spenddata.internal_key.begin(), spenddata.internal_key.end());
-        ret.emplace_back(std::vector<unsigned char>{spenddata.scheme_id});
-        return true;
-    }
+    case TxoutType::WITNESS_V2_QRH:
+        return SignQRH(provider, creator, uint256{vSolutions[0]}, sigdata, ret);
 
     case TxoutType::WITNESS_V3_QRH:
         return SignQRH3(provider, creator, uint256{vSolutions[0]}, sigdata, ret);

@@ -283,6 +283,77 @@ are in [`doc/design/p2qrh-upgrade-path.md`](design/p2qrh-upgrade-path.md).
    doesn't know until the PSBT carries UTXO data (`witness_utxo`) for all
    inputs. This matches Taproot's behavior in Bitcoin Core.
 
+## PSBT
+
+A signer that does not hold the descriptor, a hardware wallet for one, cannot
+tell from a P2QRH output which key it commits to: the output is a hash. The
+PSBT has to say. It also has to carry the signature from a signer to a
+finalizer, since the witness needs the key and the scheme next to it.
+
+### Fields
+
+One field in an input and one in an output, as BIP-174 proprietary fields
+under the identifier `truenorth`, in the encoding
+[`doc/p2qrh-v3.md`](p2qrh-v3.md#psbt) describes for v3:
+
+| Map | Subtype | Name | Key data | Value |
+|---|---|---|---|---|
+| input | `0x02` | `PSBT_IN_QRH_KEY` | none | `scheme_id \|\| pubkey` of the output spent |
+| output | `0x01` | `PSBT_OUT_QRH_KEY` | none | `scheme_id \|\| pubkey` of the output created |
+
+The key of the input field is the 12 bytes
+`fc 09 74 72 75 65 6e 6f 72 74 68 02`; the output field's ends in `01`. The
+value is 33 bytes for `scheme_id=0x01`. The script root is not carried: a v2
+output's is always `0x00…00`.
+
+BIP-371 fields used for v2, with the meaning they have there:
+
+| Field | In v2 |
+|---|---|
+| `PSBT_IN_TAP_KEY_SIG` (`0x13`) | the signature |
+| `PSBT_IN_TAP_BIP32_DERIVATION` (`0x16`), `PSBT_OUT_TAP_BIP32_DERIVATION` (`0x07`) | where the key comes from, with no leaf hashes |
+
+No other Taproot field is used. `PSBT_IN_TAP_INTERNAL_KEY` (`0x17`) in
+particular is not: a signer that found the key there would tweak it, and
+P2QRH signs with the key as it is.
+
+### Validity
+
+A PSBT with an invalid field is rejected. The value is at least two bytes.
+For `scheme_id=0x01` the key is 32 bytes; for a `scheme_id` without rules it
+is at least one byte. The field appears once in a map, with nothing after
+the subtype in its key.
+
+### Roles
+
+**Updater.** For each v2 input it has the descriptor of, and each v2 output
+of its own: the field, and the derivation of the key.
+
+**Signer.** Compute the commitment from the field
+([Commitment format](#commitment-format), with a zero script root) and
+compare it with the witness program of the output spent. If they differ, do
+not sign the input. If the signer holds the key, it signs BIP-341's key-path
+message with that key as it is, and the signature goes in
+`PSBT_IN_TAP_KEY_SIG`. An output is the signer's own, change for one, only
+if the commitment computed from its field is the output's witness program
+and the signer derives the key itself.
+
+**Finalizer.** After the same check: `[signature] [pubkey] [scheme_id]`,
+the last two from the field. A finalized input no longer carries the field.
+
+A field for a scheme other than `0x01` is carried and not used.
+
+### In TrueNorth Core
+
+`walletcreatefundedpsbt`, `walletprocesspsbt`, `utxoupdatepsbt` and
+`descriptorprocesspsbt` write the field for the v2 inputs and outputs whose
+descriptors they hold. A wallet that holds a key and no `qrh()` descriptor
+signs from it, and `finalizepsbt` finalizes with nothing. A wallet that signs
+without finalizing leaves its signature in the PSBT. `decodepsbt` shows the
+field as `qrh_key`. `src/test/qrh_psbt_tests.cpp` and
+`test/functional/wallet_qrh_psbt.py` check all of it; the second has a signer
+written in Python from this section.
+
 ## Test vectors
 
 `src/test/data/p2qrh_wallet_vectors.json` covers what a wallet implementing

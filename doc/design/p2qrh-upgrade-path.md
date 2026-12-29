@@ -160,7 +160,8 @@ has nothing to build on. This is the state until A ships, not a separate path.
       never create an address for an inactive scheme.
 - [x] A wallet does not pay to a v3 address on mainnet before activation.
 - [ ] Whether and when `getnewaddress` moves from v2 to v3 by default.
-- [ ] PSBT fields for a signer that does not hold the descriptor.
+- [x] PSBT fields for a signer that does not hold the descriptor
+      (`doc/p2qrh-v3.md`, PSBT).
 - [ ] Once scripts can check a post-quantum signature, wallets add a
       post-quantum fallback leaf to v3 outputs by default, so that disabling
       elliptic-curve signatures later would not freeze them. That needs a new

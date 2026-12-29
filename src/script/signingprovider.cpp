@@ -507,6 +507,28 @@ TaprootSpendData TaprootBuilder::GetSpendData() const
     return spd;
 }
 
+uint256 QRHSpendData::Commitment() const
+{
+    return truenorth::ComputeQRHCommitment(scheme_id, internal_key, script_root);
+}
+
+std::vector<unsigned char> QRHSpendData::KeyField() const
+{
+    std::vector<unsigned char> field{scheme_id};
+    field.insert(field.end(), internal_key.begin(), internal_key.end());
+    return field;
+}
+
+std::optional<QRHSpendData> QRHSpendData::FromKeyField(std::span<const unsigned char> field)
+{
+    if (field.size() != 1 + XOnlyPubKey::size() || field[0] != truenorth::QRH_SCHEME_SCHNORR) return std::nullopt;
+    QRHSpendData spenddata;
+    spenddata.scheme_id = field[0];
+    spenddata.internal_key = XOnlyPubKey{field.subspan(1)};
+    spenddata.script_root = truenorth::QRH_EMPTY_SCRIPT_ROOT;
+    return spenddata;
+}
+
 uint256 QRH3SpendData::Commitment() const
 {
     return truenorth::ComputeQRH3Commitment(scheme_id, script_root, truenorth::ComputeQRH3KeyHash(pubkey));
@@ -524,6 +546,17 @@ std::vector<unsigned char> QRH3SpendData::Opening(uint8_t spend_type) const
         opening.insert(opening.end(), pubkey.begin(), pubkey.end());
     }
     return opening;
+}
+
+std::optional<QRH3SpendData> QRH3SpendData::FromKeyPathOpening(std::span<const unsigned char> opening)
+{
+    if (opening.size() != truenorth::QRH3_OPENING_MIN_SIZE + XOnlyPubKey::size()) return std::nullopt;
+    if (opening[0] != truenorth::QRH_SCHEME_SCHNORR || opening[1] != truenorth::QRH3_SPEND_KEY_PATH) return std::nullopt;
+    QRH3SpendData spenddata;
+    spenddata.scheme_id = opening[0];
+    spenddata.script_root = uint256{opening.subspan(2, uint256::size())};
+    spenddata.pubkey = XOnlyPubKey{opening.subspan(truenorth::QRH3_OPENING_MIN_SIZE)};
+    return spenddata;
 }
 
 std::vector<unsigned char> QRH3ControlBlock(std::span<const unsigned char> taproot_control)
