@@ -1103,6 +1103,11 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
 
         // Include the fee cost for outputs.
         coin_selection_params.tx_noinputs_size += GetSerializeSizeForRecipient(recipient);
+        // Checked at every step, as in CheckTransaction: ten amounts of up to
+        // MAX_MONEY are enough to overflow the sum.
+        if (!MoneyRange(recipient.nAmount) || !MoneyRange(recipients_sum + recipient.nAmount)) {
+            return util::Error{_("Transaction amounts out of range")};
+        }
         recipients_sum += recipient.nAmount;
 
         if (recipient.fSubtractFeeFromAmount) {

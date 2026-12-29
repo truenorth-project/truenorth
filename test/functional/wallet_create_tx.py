@@ -3,7 +3,10 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+from decimal import Decimal
+
 from test_framework.messages import (
+    COIN,
     tx_from_hex,
 )
 from test_framework.test_framework import BitcoinTestFramework
@@ -35,6 +38,7 @@ class CreateTxWalletTest(BitcoinTestFramework):
         self.test_tx_size_too_large()
         self.test_create_too_long_mempool_chain()
         self.test_version3()
+        self.test_amounts_out_of_range()
 
     def test_anti_fee_sniping(self):
         self.log.info('Check that we have some (old) blocks and that anti-fee-sniping is disabled')
@@ -124,6 +128,23 @@ class CreateTxWalletTest(BitcoinTestFramework):
         # wallet handles TRUC rules properly.
         assert_equal(tx_current_version.version, 2)
         wallet_v3.unloadwallet()
+
+    def test_amounts_out_of_range(self):
+        self.log.info("Check that amounts adding up to more than MAX_MONEY are refused")
+        node = self.nodes[0]
+        amount = Decimal("9999999999.99999999")
+        rest = Decimal(2**64 - 18 * (10**18 - 1)) / COIN
+        addresses = [node.getnewaddress() for _ in range(20)]
+        for outputs in (
+            {address: amount for address in addresses[:2]},
+            # The sum of these is above the largest CAmount
+            {address: amount for address in addresses[:10]},
+            # and of these it is 2^64 plus one coin
+            {**{address: amount for address in addresses[:18]}, addresses[18]: rest, addresses[19]: 1},
+        ):
+            assert_raises_rpc_error(-6, "Transaction amounts out of range", node.sendmany, "", outputs)
+            raw_tx = node.createrawtransaction([], outputs)
+            assert_raises_rpc_error(-4, "Transaction amounts out of range", node.fundrawtransaction, raw_tx)
 
 
 if __name__ == '__main__':

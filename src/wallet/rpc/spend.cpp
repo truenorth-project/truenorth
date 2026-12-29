@@ -1577,6 +1577,9 @@ RPCHelpMan sendall()
 
             CAmount output_amounts_claimed{0};
             for (const CTxOut& out : rawTx.vout) {
+                if (!MoneyRange(out.nValue) || !MoneyRange(output_amounts_claimed + out.nValue)) {
+                    throw JSONRPCError(RPC_INVALID_PARAMETER, "Transaction amounts out of range");
+                }
                 output_amounts_claimed += out.nValue;
             }
 
