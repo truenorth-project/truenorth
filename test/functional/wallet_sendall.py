@@ -166,6 +166,18 @@ class SendallTest(BitcoinTestFramework):
         assert_raises_rpc_error(-6, "Dynamically assigned remainder results in dust output.", self.wallet.sendall,
                 [{self.recipient: pre_sendall_balance - fee - Decimal(0.00000010)}, self.remainder_target])
 
+        # Amounts whose sum is above the largest CAmount, and whose sum is 2^64 plus one coin
+        amount = Decimal("9999999999.99999999")
+        rest = Decimal("4467440737.09551634")
+        addresses = [self.def_wallet.getnewaddress() for _ in range(20)]
+        for outputs in (
+            {address: amount for address in addresses[:10]},
+            {**{address: amount for address in addresses[:18]}, addresses[18]: rest, addresses[19]: 1},
+        ):
+            assert_raises_rpc_error(-8, "Transaction amounts out of range", self.wallet.sendall,
+                    [{address: value} for address, value in outputs.items()] + [self.remainder_target])
+        assert_equal(self.wallet.getbalance(), pre_sendall_balance)
+
     # @cleanup not needed because different wallet used
     def sendall_negative_effective_value(self):
         self.log.info("Test that sendall fails if all UTXOs have negative effective value")
