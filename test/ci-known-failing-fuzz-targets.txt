@@ -1,29 +1,11 @@
 # Fuzz targets that are expected to fail test/run-fuzz-smoke.sh, one per line.
 #
-# 216 of 227 targets pass as of 2026-12-12. The eleven below fail in the
-# harness's own setup, before anything target-specific is reached, and each
-# group has one cause. The script compares this list in both directions, so
-# fixing a cause means removing its lines.
-
-# test/util/mining.cpp MineBlock asserts that the block it built is valid
-# (`!valid.IsNull()`). The helper does not produce a block this chain accepts.
-ephemeral_package_eval
-process_message
-process_messages
-tx_package_eval
-tx_pool
-tx_pool_standard
-utxo_total_supply
+# 225 of 227 targets pass as of 2026-12-21. The two below fail in the
+# harness's own setup, before anything target-specific is reached. The script
+# compares this list in both directions, so fixing the cause means removing
+# the lines.
 
 # sanity_check_snapshot: the regtest assumeutxo data does not match the chain
 # the harness builds (`stats.hashBlock == cp_au_data.blockhash`).
 utxo_snapshot
 utxo_snapshot_invalid
-
-# An assertion at the end of the target (p2p_headers_presync.cpp:244), on the
-# inputs that are not empty.
-p2p_headers_presync
-
-# test/fuzz/util/wallet.h GetDestination asserts that the fuzzed wallet can
-# make an address of every output type; it has no descriptor for one of them.
-wallet_create_transaction

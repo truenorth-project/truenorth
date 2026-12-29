@@ -18,6 +18,11 @@
 # which forces the baseline to shrink as things get fixed instead of quietly
 # rotting. When the list reaches zero this script can be replaced with a plain
 # test_bitcoin run.
+#
+# The suites run several at a time, one process each, as many as there are
+# processors (UNIT_SUITE_JOBS=<n> overrides; 1 runs them in sequence). Each
+# test_bitcoin process works in a data directory of its own, so they do not
+# share state. The slowest suites are listed at the end.
 
 set -uo pipefail
 
@@ -41,18 +46,40 @@ fi
 
 actual="$(mktemp)"
 expected="$(mktemp)"
-trap 'rm -f "$actual" "$expected"' EXIT
+work="$(mktemp -d)"
+trap 'rm -rf "$actual" "$expected" "$work"' EXIT
+
+jobs="${UNIT_SUITE_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)}"
+case "$jobs" in ''|*[!0-9]*|0) jobs=1 ;; esac
+
+# One suite: its output goes to a file, and "pass" or "fail" with the seconds
+# it took to another. A suite passes when test_bitcoin exits 0 and says so.
+run_suite() {
+    local suite="$1" start result=fail
+    start="$(date +%s)"
+    if "$TEST_BIN" --run_test="$suite" > "$work/$suite.out" 2>&1 && grep -q "No errors detected" "$work/$suite.out"; then
+        result=pass
+    fi
+    echo "$result $(($(date +%s) - start))" > "$work/$suite.result"
+}
+export -f run_suite
+export TEST_BIN work
+
+echo "running ${#suites[@]} suites, $jobs at a time"
+printf '%s\n' "${suites[@]}" | xargs -P "$jobs" -I{} bash -c 'run_suite "$1"' _ {}
 
 pass=0
 fail=0
 for suite in "${suites[@]}"; do
-    if out="$("$TEST_BIN" --run_test="$suite" 2>&1)" && grep -q "No errors detected" <<<"$out"; then
+    result=fail
+    [ -f "$work/$suite.result" ] && read -r result _ < "$work/$suite.result"
+    if [ "$result" = pass ]; then
         pass=$((pass + 1))
     else
         fail=$((fail + 1))
         echo "$suite" >> "$actual"
         printf '  %-40s %s\n' "$suite" \
-            "$(sed 's/\x1b\[[0-9;]*m//g' <<<"$out" | grep -m1 -E 'error: in|fatal error: in' | cut -c1-120)"
+            "$(sed 's/\x1b\[[0-9;]*m//g' "$work/$suite.out" 2>/dev/null | grep -m1 -E 'error: in|fatal error: in' | cut -c1-120)"
     fi
 done
 sort -o "$actual" "$actual" 2>/dev/null || : > "$actual"
@@ -61,6 +88,10 @@ grep -vE '^\s*(#|$)' "$BASELINE" | sort > "$expected"
 
 echo
 echo "suites: $pass passed, $fail failed"
+echo "slowest (seconds):"
+for suite in "${suites[@]}"; do
+    [ -f "$work/$suite.result" ] && { read -r _ secs < "$work/$suite.result"; printf '%s %s\n' "$secs" "$suite"; }
+done | sort -rn | head -8 | sed 's/^/  /'
 
 new_failures="$(comm -23 "$actual" "$expected")"
 now_passing="$(comm -13 "$actual" "$expected")"

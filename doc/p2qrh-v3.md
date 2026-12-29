@@ -442,7 +442,8 @@ on any chain where a height is set.
   P2QRH addresses v3 addresses; new wallets create `qrh()`. Changing the
   default is a separate decision (see the decision record's open questions).
 - A wallet refuses to import a descriptor for v3 outputs, and to pay to a v3
-  address, on mainnet until v3 is active for the next block
+  address or send change to one, on mainnet until v3 is active for the next
+  block
   (see [No mainnet use before activation](#no-mainnet-use-before-activation)).
 - PSBT: a signer that holds the descriptor signs a v3 input, and a script-path
   spend records its signatures in the BIP-371 script signature field. Fields
