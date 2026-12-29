@@ -526,6 +526,17 @@ std::vector<unsigned char> QRH3SpendData::Opening(uint8_t spend_type) const
     return opening;
 }
 
+std::optional<QRH3SpendData> QRH3SpendData::FromKeyPathOpening(std::span<const unsigned char> opening)
+{
+    if (opening.size() != truenorth::QRH3_OPENING_MIN_SIZE + XOnlyPubKey::size()) return std::nullopt;
+    if (opening[0] != truenorth::QRH_SCHEME_SCHNORR || opening[1] != truenorth::QRH3_SPEND_KEY_PATH) return std::nullopt;
+    QRH3SpendData spenddata;
+    spenddata.scheme_id = opening[0];
+    spenddata.script_root = uint256{opening.subspan(2, uint256::size())};
+    spenddata.pubkey = XOnlyPubKey{opening.subspan(truenorth::QRH3_OPENING_MIN_SIZE)};
+    return spenddata;
+}
+
 std::vector<unsigned char> QRH3ControlBlock(std::span<const unsigned char> taproot_control)
 {
     assert(taproot_control.size() >= TAPROOT_CONTROL_BASE_SIZE);

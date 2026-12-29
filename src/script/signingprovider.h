@@ -13,6 +13,7 @@
 #include <script/keyorigin.h>
 #include <script/script.h>
 #include <sync.h>
+#include <truenorth/qrh.h>
 
 struct ShortestVectorFirstComparator
 {
@@ -173,11 +174,25 @@ struct QRH3SpendData {
      *  script_root || key_data, where key_data is pubkey on the key path and
      *  its hash on the script path. */
     std::vector<unsigned char> Opening(uint8_t spend_type) const;
+
+    /** The scheme, script root and key of a key-path opening, for a scheme
+     *  whose keys this structure holds (QRH_SCHEME_SCHNORR). The tree is not
+     *  set. std::nullopt for any other scheme, and for anything that is not
+     *  such a key-path opening. */
+    static std::optional<QRH3SpendData> FromKeyPathOpening(std::span<const unsigned char> opening);
 };
 
 /** Convert a BIP-341 control block (leaf version and parity, internal key,
  *  path) to a P2QRH v3 control block (leaf version, path). */
 std::vector<unsigned char> QRH3ControlBlock(std::span<const unsigned char> taproot_control);
+
+/** Whether a P2QRH v3 control block may have this size: a leaf version and
+ *  up to 128 path elements of 32 bytes. */
+constexpr bool IsValidQRH3ControlBlockSize(size_t size)
+{
+    return size >= truenorth::QRH3_CONTROL_BASE_SIZE && size <= truenorth::QRH3_CONTROL_MAX_SIZE &&
+           (size - truenorth::QRH3_CONTROL_BASE_SIZE) % truenorth::QRH3_CONTROL_NODE_SIZE == 0;
+}
 
 /** Given a TaprootSpendData and the output key, reconstruct its script tree.
  *
