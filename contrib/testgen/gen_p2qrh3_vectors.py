@@ -59,6 +59,12 @@ SCHEME_SCHNORR = 0x01
 SPEND_KEY_PATH = 0x00
 SPEND_SCRIPT_PATH = 0x01
 LEAF_TAPSCRIPT = 0xc0
+# Kept for upgrades: an inactive scheme_id of 0xa0 to 0xa7, and the even leaf
+# versions 0xc2 to 0xce, succeed at consensus. Every other value fails.
+SCHEME_UPGRADE_FIRST = 0xa0
+SCHEME_UPGRADE_LAST = 0xa7
+LEAF_UPGRADE_FIRST = 0xc2
+LEAF_UPGRADE_LAST = 0xce
 ZERO_ROOT = bytes(32)
 UNSPENDABLE = bytes.fromhex(H_POINT)
 
@@ -175,9 +181,10 @@ def commitment_vectors():
          "key of private key 3, whose full public key has odd Y, with an arbitrary script root"),
         (SCHEME_SCHNORR, key_b7, no_tree_root(chaincode, key_b7), chaincode,
          "no script tree, and a key derived with the given chain code: the script root is the no-tree root"),
-        (0x02, large_key, bytes(reversed(range(32))), None,
-         "scheme_id 0x02 with a 1312-byte key. The scheme is not active, so a wallet must not create this "
-         "address; the vector shows that a key of any size enters the commitment through its 32-byte hash"),
+        (SCHEME_UPGRADE_FIRST, large_key, bytes(reversed(range(32))), None,
+         "scheme_id 0xa0, kept for a scheme added later, with a 1312-byte key. No scheme is active under it, "
+         "so a wallet must not create this address; the vector shows that a key of any size enters the "
+         "commitment through its 32-byte hash"),
     ]
     vectors = []
     for scheme_id, pubkey, script_root, chaincode_given, comment in cases:
@@ -233,9 +240,9 @@ def script_tree_vectors():
          "three leaves at different depths, under BIP-341's unspendable key H: an output that can only be "
          "spent by script path"),
         (committed, [[leaf(0, a), leaf(1, b)], [leaf(2, c), leaf(3, d, 0xc1)]],
-         "four leaves, one with leaf version 0xc1. A v3 control block has no parity bit, so the leaf version "
-         "is a full byte and may be odd; a leaf version other than 0xc0 has no rules yet and a wallet must "
-         "not create one"),
+         "four leaves, one with leaf version 0xc1. A v3 control block has no parity bit, so the leaf hash "
+         "takes the whole byte and 0xc1 is not 0xc0. 0xc1 is not kept for upgrades: that leaf can never be "
+         "spent, the other three can, and a wallet must not create one"),
     ]
     vectors = []
     for pubkey, tree, comment in cases:
@@ -495,6 +502,8 @@ def invalid_spend_vectors(key_spend, script_spend):
         ([sig, key_opening[:33]], "QRH3_OPENING_SIZE", "opening shorter than 34 bytes"),
         ([sig, pubkey, b"\x01"], "QRH3_OPENING_SIZE", "a v2 witness [signature, pubkey, scheme_id]: the top element is read as the opening"),
         ([sig, bytes([0x02]) + key_opening[1:]], "WITNESS_PROGRAM_MISMATCH", "scheme_id changed to 0x02: the scheme is committed"),
+        ([sig, bytes([SCHEME_UPGRADE_FIRST]) + key_opening[1:]], "WITNESS_PROGRAM_MISMATCH",
+         "scheme_id changed to 0xa0, which is kept for upgrades: the hook needs the output's own commitment"),
         ([sig, key_opening[:34] + other], "WITNESS_PROGRAM_MISMATCH", "another public key"),
         ([sig, key_opening[:2] + ZERO_ROOT + pubkey], "WITNESS_PROGRAM_MISMATCH", "another script root"),
         ([sig, key_opening[:34] + key_hash(pubkey)], "WITNESS_PROGRAM_MISMATCH", "the key hash where the key path wants the key: it is hashed again"),
@@ -544,34 +553,61 @@ def invalid_spend_vectors(key_spend, script_spend):
 
 
 def upgrade_hook_vectors():
-    """Spends that consensus accepts and policy refuses, until a soft fork
-    gives them rules. A wallet must not create these outputs."""
+    """Outputs committed to a scheme_id or a leaf version that has no rules.
+    The values kept for upgrades are hooks: consensus accepts the spend and
+    policy refuses it, until a soft fork gives them rules. Every other value
+    fails although the opening and the Merkle proof are right, so nobody can
+    spend through it. A wallet must not create any of these outputs."""
     large_key = bytes(i % 251 for i in range(1312))
     hook_root = bytes(reversed(range(32)))
-    future_leaf = leaf(0, CScript([OP_TRUE]), 0xc2)
     committed = xonly(priv(60))
+
+    def scheme_case(scheme_id, spend_type=SPEND_KEY_PATH):
+        return v3_script(scheme_id, hook_root, large_key), [opening(scheme_id, spend_type, hook_root, large_key)]
+
+    def leaf_case(version):
+        node = leaf(0, CScript([OP_TRUE]), version)
+        return (v3_script(SCHEME_SCHNORR, tapleaf_hash(node), committed),
+                [node["script"], control_block(node, []), opening(SCHEME_SCHNORR, SPEND_SCRIPT_PATH, tapleaf_hash(node), committed)])
+
+    hook_scheme, hook_leaf = "DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM", "DISCOURAGE_UPGRADABLE_TAPROOT_VERSION"
     cases = [
-        (v3_script(0x02, hook_root, large_key), [opening(0x02, SPEND_KEY_PATH, hook_root, large_key)],
-         "DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM",
-         "an inactive scheme (0x02): once the opening matches the commitment, anything spends it"),
-        (v3_script(0x02, hook_root, large_key), [opening(0x02, SPEND_SCRIPT_PATH, hook_root, large_key)],
-         "DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM",
+        (scheme_case(SCHEME_UPGRADE_FIRST), None, hook_scheme,
+         "an inactive scheme kept for upgrades (0xa0): once the opening matches the commitment, anything spends it"),
+        (scheme_case(SCHEME_UPGRADE_FIRST, SPEND_SCRIPT_PATH), None, hook_scheme,
          "the same output opened as a script path: the opening carries the key hash and is 66 bytes"),
-        (v3_script(SCHEME_SCHNORR, tapleaf_hash(future_leaf), committed),
-         [future_leaf["script"], control_block(future_leaf, []),
-          opening(SCHEME_SCHNORR, SPEND_SCRIPT_PATH, tapleaf_hash(future_leaf), committed)],
-         "DISCOURAGE_UPGRADABLE_TAPROOT_VERSION",
-         "a leaf with leaf version 0xc2: once the proof matches the script root, the script is not executed"),
+        (leaf_case(LEAF_UPGRADE_FIRST), None, hook_leaf,
+         "a leaf with a leaf version kept for upgrades (0xc2): once the proof matches the script root, the script is not executed"),
+        (scheme_case(SCHEME_UPGRADE_LAST), None, hook_scheme, "the last scheme_id kept for upgrades (0xa7)"),
+        (leaf_case(LEAF_UPGRADE_LAST), None, hook_leaf, "the last leaf version kept for upgrades (0xce)"),
+        (scheme_case(SCHEME_UPGRADE_FIRST - 1), "QRH_SCHEME_UNKNOWN", None,
+         "scheme_id 0x9f, one below the values kept for upgrades: the opening matches the commitment and the spend fails"),
+        (scheme_case(SCHEME_UPGRADE_LAST + 1), "QRH_SCHEME_UNKNOWN", None, "scheme_id 0xa8, one above them"),
+        (scheme_case(0x00), "QRH_SCHEME_UNKNOWN", None, "scheme_id 0x00"),
+        (scheme_case(0x02), "QRH_SCHEME_UNKNOWN", None,
+         "scheme_id 0x02, which is also a witness version and the first byte of a compressed public key"),
+        (scheme_case(0x02, SPEND_SCRIPT_PATH), "QRH_SCHEME_UNKNOWN", None, "the same output opened as a script path"),
+        (scheme_case(0xff), "QRH_SCHEME_UNKNOWN", None, "scheme_id 0xff"),
+        (leaf_case(0xc1), "QRH3_LEAF_VERSION", None,
+         "leaf version 0xc1, tapscript's with the low bit set: the proof matches the script root and the spend fails"),
+        (leaf_case(0xc3), "QRH3_LEAF_VERSION", None, "leaf version 0xc3: odd, between two values kept for upgrades"),
+        (leaf_case(LEAF_UPGRADE_LAST + 2), "QRH3_LEAF_VERSION", None, "leaf version 0xd0, the even value above them"),
+        (leaf_case(LEAF_TAPSCRIPT - 2), "QRH3_LEAF_VERSION", None, "leaf version 0xbe, the even value below tapscript's"),
+        (leaf_case(0x00), "QRH3_LEAF_VERSION", None, "leaf version 0x00"),
     ]
     vectors = []
-    for index, (script, witness, policy_error, comment) in enumerate(cases):
+    for index, ((script, witness), script_error, policy_error, comment) in enumerate(cases):
         tx = make_tx([(f"{0xc0 + index:02x}" * 32, 0, 0xffffffff)], [(99_990_000, p2wpkh_script(priv(7)))])
+        # A spend that fails at consensus fails with the same error under
+        # the standardness flags.
+        expected = ({"consensusValid": True, "policyError": policy_error} if script_error is None else
+                    {"consensusValid": False, "scriptError": script_error, "policyError": script_error})
         vectors.append({
             "comment": comment,
             "given": {"rawUnsignedTx": tx.serialize_without_witness().hex(),
                       "utxosSpent": [{"scriptPubKey": script.hex(), "amount": 100_000_000}],
                       "witness": [w.hex() for w in witness]},
-            "expected": {"consensusValid": True, "policyError": policy_error},
+            "expected": expected,
         })
     return vectors
 

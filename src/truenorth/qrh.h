@@ -25,7 +25,7 @@ inline constexpr std::string_view QRH_DOMAIN_TAG{"TrueNorth/QRH/v1"};
 // See doc/p2qrh.md scheme registry.
 inline constexpr uint8_t QRH_SCHEME_RESERVED_ZERO = 0x00; //!< Never valid
 inline constexpr uint8_t QRH_SCHEME_SCHNORR = 0x01;       //!< secp256k1 Schnorr (BIP-340)
-inline constexpr uint8_t QRH_SCHEME_INVALID = 0xFF;       //!< Sentinel; reject at consensus
+inline constexpr uint8_t QRH_SCHEME_INVALID = 0xFF;       //!< Sentinel; never valid
 
 // Sentinel for "no script tree" — 32 bytes of zeros, mirroring the
 // Taproot empty-tree convention.
@@ -42,7 +42,7 @@ uint256 ComputeQRHCommitment(uint8_t scheme_id,
                              const uint256& script_root);
 
 // P2QRH v3 (witness v3, script paths and upgradable schemes). See
-// doc/p2qrh-v3.md. v3 shares v2's scheme numbering.
+// doc/p2qrh-v3.md. Scheme 0x01 is v2's; see the scheme registry there.
 
 //! Tag of the v3 commitment, TaggedHash(tag, scheme_id || script_root || key_hash).
 inline constexpr std::string_view QRH3_COMMITMENT_TAG{"TrueNorth/QRH/v3"};
@@ -69,9 +69,33 @@ inline constexpr size_t QRH3_CONTROL_MAX_SIZE = QRH3_CONTROL_BASE_SIZE + QRH3_CO
 //! The only leaf version with defined rules: tapscript (BIP-342).
 inline constexpr uint8_t QRH3_LEAF_TAPSCRIPT = 0xc0;
 
-//! Whether a scheme has consensus rules in v3. Any other scheme_id is an
-//! upgrade hook: valid once its commitment checks out, refused by policy.
+//! Whether a scheme has consensus rules in v3.
 constexpr bool IsQRH3SchemeActive(uint8_t scheme_id) { return scheme_id == QRH_SCHEME_SCHNORR; }
+
+//! The scheme ids kept for schemes a soft fork may add, 0xa0 to 0xa7. An
+//! inactive one is an upgrade hook: valid once its commitment checks out,
+//! refused by policy. Every other inactive scheme_id fails, so that an output
+//! committed to a wrong value by mistake (a zero byte, a witness version, the
+//! first byte of a compressed key) is locked and not open to anyone who knows
+//! its opening. None of the eight values has another meaning in this protocol.
+inline constexpr uint8_t QRH3_SCHEME_UPGRADE_FIRST = 0xa0;
+inline constexpr uint8_t QRH3_SCHEME_UPGRADE_LAST = 0xa7;
+constexpr bool IsQRH3SchemeUpgradeSlot(uint8_t scheme_id)
+{
+    return scheme_id >= QRH3_SCHEME_UPGRADE_FIRST && scheme_id <= QRH3_SCHEME_UPGRADE_LAST;
+}
+
+//! The leaf versions kept for script rules a soft fork may add, the even
+//! values 0xc2 to 0xce. They are upgrade hooks: valid once the Merkle proof
+//! checks out, refused by policy. Every other leaf version than tapscript
+//! fails; 0xc1 among them, which is what tapscript's version becomes in code
+//! that sets BIP-341's parity bit.
+inline constexpr uint8_t QRH3_LEAF_UPGRADE_FIRST = 0xc2;
+inline constexpr uint8_t QRH3_LEAF_UPGRADE_LAST = 0xce;
+constexpr bool IsQRH3LeafVersionUpgradeSlot(uint8_t leaf_version)
+{
+    return leaf_version >= QRH3_LEAF_UPGRADE_FIRST && leaf_version <= QRH3_LEAF_UPGRADE_LAST && (leaf_version & 1) == 0;
+}
 
 //! Public key size of an active v3 scheme (32-byte x-only key for 0x01).
 constexpr size_t QRH3SchemePubkeySize(uint8_t scheme_id) { return scheme_id == QRH_SCHEME_SCHNORR ? 32 : 0; }

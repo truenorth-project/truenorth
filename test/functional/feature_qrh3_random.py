@@ -67,11 +67,11 @@ FEE_PER_INPUT = 10_000
 LOCKTIME = 150                 # every test transaction's nLockTime: past, so CLTV leaves are spendable
 
 SCHEME_SCHNORR = 0x01
-INACTIVE_SCHEMES = (0x02, 0x03, 0x04)
+INACTIVE_SCHEMES = (0xa0, 0xa3, 0xa7)                 # among the eight kept for upgrades; any other inactive scheme fails
 SPEND_KEY_PATH = 0x00
 SPEND_SCRIPT_PATH = 0x01
 LEAF_TAPSCRIPT = 0xc0
-HOOK_LEAF_VERSIONS = (0xc1, 0xc2, 0xc4, 0x51, 0x66, 0x7e)   # odd ones too: v3 reads the whole byte, unlike BIP-341
+HOOK_LEAF_VERSIONS = (0xc2, 0xc4, 0xc8, 0xce)         # among the seven kept for upgrades; any other unknown version fails
 ANNEX_TAG = 0x50
 # BIP-341's provably unspendable point H, for outputs without a key path (doc/p2qrh-v3.md)
 NUMS = bytes.fromhex("50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0")
@@ -151,7 +151,7 @@ class Leaf:
             self.script = CScript([OP_SHA256, sha256(self.preimage), OP_EQUALVERIFY,
                                    compute_xonly_pubkey(self.keys[0])[0], OP_CHECKSIG])
         elif kind == "hook":
-            # an unknown leaf version: an upgrade hook once the Merkle proof checks out
+            # a leaf version kept for upgrades: an upgrade hook once the Merkle proof checks out
             self.leaf_ver = random.choice(HOOK_LEAF_VERSIONS)
             self.script = CScript([OP_1, random.randbytes(random.randint(1, 20))])
         self.hash = tapleaf_hash(self.script, self.leaf_ver)

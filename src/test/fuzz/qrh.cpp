@@ -79,6 +79,11 @@ uint256 LeafHash(uint8_t leaf_version, const valtype& script)
     return Tagged("TapLeaf", {{&leaf_version, 1}, size, script});
 }
 
+// The values a soft fork may give rules to. Every other scheme or leaf version
+// without rules fails.
+bool SchemeSlot(uint8_t scheme) { return scheme >= 0xa0 && scheme <= 0xa7; }
+bool LeafSlot(uint8_t leaf_version) { return leaf_version >= 0xc2 && leaf_version <= 0xce && leaf_version % 2 == 0; }
+
 uint256 Fold(uint256 node, std::span<const unsigned char> path)
 {
     for (; !path.empty(); path = path.subspan(32)) {
@@ -120,14 +125,14 @@ std::optional<bool> Expected(int version, std::span<const unsigned char> program
     if (spend_type == 1 && key_data.size() != 32) return false;
     const uint256 key_hash{spend_type == 1 ? uint256{key_data} : Tagged("TrueNorth/QRH/v3/Key", {key_data})};
     if (!std::ranges::equal(ProgramV3(scheme, root, key_hash), program)) return false;
-    if (scheme != 1) return true;
+    if (scheme != 1) return SchemeSlot(scheme);
     if (spend_type == 0) return key_data.size() == 32 && stack.size() == 1 && signed_by(stack[0], key_data);
     if (spend_type != 1 || stack.size() < 2) return false;
     const valtype control{stack.back()};
     const valtype script{stack[stack.size() - 2]};
     if (control.empty() || control.size() > 1 + 32 * 128 || control.size() % 32 != 1) return false;
     if (!std::ranges::equal(Fold(LeafHash(control[0], script), std::span{control}.subspan(1)), root)) return false;
-    if (control[0] != 0xc0) return true;
+    if (control[0] != 0xc0) return LeafSlot(control[0]);
     return std::nullopt;
 }
 
@@ -203,8 +208,8 @@ FUZZ_TARGET(qrh_spend, .init = initialize_qrh)
     const valtype key_bytes{pubkey.begin(), pubkey.end()};
 
     // The output
-    const uint8_t scheme{provider.ConsumeBool() ? uint8_t{1} : provider.PickValueInArray<uint8_t>({0, 1, 2, 3, 0x81, 0xff})};
-    const uint8_t leaf_version{provider.ConsumeBool() ? uint8_t{0xc0} : provider.PickValueInArray<uint8_t>({0, 0x50, 0xbe, 0xc0, 0xc1, 0xc2, 0xff})};
+    const uint8_t scheme{provider.ConsumeBool() ? uint8_t{1} : provider.PickValueInArray<uint8_t>({0, 1, 2, 3, 0x81, 0x9f, 0xa0, 0xa7, 0xa8, 0xff})};
+    const uint8_t leaf_version{provider.ConsumeBool() ? uint8_t{0xc0} : provider.PickValueInArray<uint8_t>({0, 0x50, 0xbe, 0xc0, 0xc1, 0xc2, 0xc3, 0xce, 0xd0, 0xff})};
     const bool own_script{provider.ConsumeBool()};
     CScript leaf{CScript{} << key_bytes << OP_CHECKSIG};
     if (own_script) leaf = ConsumeScript(provider);
@@ -284,10 +289,10 @@ FUZZ_TARGET(qrh_spend, .init = initialize_qrh)
 
     const auto other_flags{provider.ConsumeIntegral<unsigned int>() & ((1U << 23) - 1)};
     const bool honest{Check(spend, other_flags)};
-    const bool scheme_known{scheme == 1 || version == 3};
-    if (stolen || !scheme_known) {
+    const bool scheme_usable{scheme == 1 || (version == 3 && SchemeSlot(scheme))};
+    if (stolen || !scheme_usable) {
         assert(!honest);
-    } else if (script_path && scheme == 1 && depth > 128) {
+    } else if (script_path && scheme == 1 && (depth > 128 || (leaf_version != 0xc0 && !LeafSlot(leaf_version)))) {
         assert(!honest);
     } else if (!script_path || !own_script || scheme != 1) {
         assert(honest);

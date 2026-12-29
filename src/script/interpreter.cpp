@@ -2075,10 +2075,16 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
             return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
         }
 
-        // 4. Hook: an inactive scheme succeeds. scheme_id is committed in the
-        //    program, so only the output's owner could have chosen it. Policy
-        //    refuses it until a soft fork gives the scheme rules.
+        // 4. An inactive scheme. scheme_id is committed in the program, so
+        //    only the output's owner could have chosen it. Hook: one of the
+        //    values kept for upgrades succeeds, and policy refuses it until a
+        //    soft fork gives the scheme rules. Any other value fails: an
+        //    output committed to it by mistake is locked, not open to
+        //    whoever knows its opening.
         if (!truenorth::IsQRH3SchemeActive(scheme_id)) {
+            if (!truenorth::IsQRH3SchemeUpgradeSlot(scheme_id)) {
+                return set_error(serror, SCRIPT_ERR_QRH_SCHEME_UNKNOWN);
+            }
             if (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM) {
                 return set_error(serror, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM);
             }
@@ -2127,9 +2133,15 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
             return set_error(serror, SCRIPT_ERR_QRH3_SCRIPT_ROOT_MISMATCH);
         }
         execdata.m_tapleaf_hash_init = true;
-        // 7.4 Hook: a leaf version other than tapscript succeeds. It is in
-        //     the leaf hash the proof just tied to script_root.
+        // 7.4 A leaf version other than tapscript. It is in the leaf hash
+        //     the proof just tied to script_root. Hook: one of the values
+        //     kept for upgrades succeeds. Any other value fails, and the
+        //     leaf cannot be spent; the output's other leaves and its key
+        //     path are not affected.
         if (leaf_version != truenorth::QRH3_LEAF_TAPSCRIPT) {
+            if (!truenorth::IsQRH3LeafVersionUpgradeSlot(leaf_version)) {
+                return set_error(serror, SCRIPT_ERR_QRH3_LEAF_VERSION);
+            }
             if (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_TAPROOT_VERSION) {
                 return set_error(serror, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_TAPROOT_VERSION);
             }

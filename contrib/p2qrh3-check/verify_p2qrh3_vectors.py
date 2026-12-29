@@ -511,6 +511,8 @@ def validate_v3(spk, witness, tx, utxos, idx, standard=False):
         if commitment(scheme, root, kh) != program:
             raise Fail('WITNESS_PROGRAM_MISMATCH')
         if scheme != 0x01:
+            if not 0xA0 <= scheme <= 0xA7:
+                raise Fail('QRH_SCHEME_UNKNOWN')
             if standard:
                 raise Fail('DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM')
             return None
@@ -535,6 +537,8 @@ def validate_v3(spk, witness, tx, utxos, idx, standard=False):
         if k != root:
             raise Fail('QRH3_SCRIPT_ROOT_MISMATCH')
         if control[0] != 0xC0:
+            if control[0] not in (0xC2, 0xC4, 0xC6, 0xC8, 0xCA, 0xCC, 0xCE):
+                raise Fail('QRH3_LEAF_VERSION')
             if standard:
                 raise Fail('DISCOURAGE_UPGRADABLE_TAPROOT_VERSION')
             return None
@@ -769,7 +773,10 @@ def check_upgrade_hooks(d, c):
         tx = parse_tx(v['given']['rawUnsignedTx'])
         utxos = utxo_list(v['given'])
         wit = [bytes.fromhex(x) for x in v['given']['witness']]
-        c.eq('hook consensus: ' + v['comment'][:50], validate_v3(utxos[0][1], wit, tx, utxos, 0) is None, v['expected']['consensusValid'])
+        got = validate_v3(utxos[0][1], wit, tx, utxos, 0)
+        c.eq('hook consensus: ' + v['comment'][:50], got is None, v['expected']['consensusValid'])
+        if not v['expected']['consensusValid']:
+            c.eq('hook error: ' + v['comment'][:50], got, v['expected']['scriptError'])
         c.eq('hook policy: ' + v['comment'][:50], validate_v3(utxos[0][1], wit, tx, utxos, 0, standard=True), v['expected']['policyError'])
 
 
@@ -816,7 +823,7 @@ def flip(h):
 # the file already has a.
 MUTATIONS = [
     ('a key hash', ['commitment', 0, 'intermediary', 'keyHash'], FLIP),
-    ('a commitment under scheme 0x02', ['commitment', 3, 'intermediary', 'commitment'], FLIP),
+    ('a commitment under scheme 0xa0', ['commitment', 3, 'intermediary', 'commitment'], FLIP),
     ('a testnet4 address', ['commitment', 1, 'expected', 'addresses', 'testnet4'], ['commitment', 1, 'expected', 'addresses', 'test']),
     ('a script-path opening that carries the key', ['commitment', 2, 'expected', 'scriptPathOpening'], ['commitment', 2, 'expected', 'keyPathOpening']),
     ('an invalid address made valid', ['invalidAddresses', 0, 'address'], ['commitment', 0, 'expected', 'addresses', 'main']),
@@ -834,6 +841,9 @@ MUTATIONS = [
     ('an invalid spend given a valid witness', ['invalidSpending', 11, 'witness'], ['keyPathSpending', 0, 'inputSpending', 0, 'expected', 'witness']),
     ('an upgrade hook said invalid', ['upgradeHooks', 2, 'expected', 'consensusValid'], ('value', False, True)),
     ("an upgrade hook's policy error", ['upgradeHooks', 1, 'expected', 'policyError'], ('value', 'DISCOURAGE_UPGRADABLE_TAPROOT_VERSION', 'SCHNORR_SIG')),
+    ('a refused scheme_id said valid', ['upgradeHooks', 8, 'expected', 'consensusValid'], ('value', True, False)),
+    ('a refused leaf version said valid', ['upgradeHooks', 11, 'expected', 'consensusValid'], ('value', True, False)),
+    ("a refused leaf version's error", ['upgradeHooks', 12, 'expected', 'scriptError'], ('value', 'QRH_SCHEME_UNKNOWN', 'QRH3_LEAF_VERSION')),
 ]
 
 

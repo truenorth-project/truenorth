@@ -142,16 +142,18 @@ has nothing to build on. This is the state until A ships, not a separate path.
       whole key on every script-path spend.
 - [ ] Script path reuses BIP-341 (control block, Merkle proof) and BIP-342
       (tapscript), including `OP_SUCCESSx` and unknown public key types.
-- [ ] An unknown `scheme_id` or leaf version succeeds **only after** the
-      commitment and, for a script path, the Merkle proof check out.
+- [ ] A `scheme_id` or leaf version kept for upgrades succeeds **only
+      after** the commitment and, for a script path, the Merkle proof check
+      out. Every other unknown value fails, so that a mistaken value locks
+      the output and opens it to nobody.
 - [ ] Every hook fires only on a value the output committed to. Anything the
       spender alone chooses fails when unknown.
 - [ ] The witness layout from which the hook takes the pubkey and
       `script_root` is fixed now, since every later scheme inherits it,
       including kilobyte-sized post-quantum keys.
 - [ ] Its own domain separation tag, distinct from `"TrueNorth/QRH/v1"`.
-- [ ] `scheme_id` numbering shared with the existing registry; `0x50`
-      (annex tag), `0x00` and `0xFF` never assigned.
+- [ ] `scheme_id` `0x01` as in v2; `0xa0` to `0xa7` kept for later schemes;
+      `0x50` (annex tag), `0x00` and `0xFF` never assigned.
 - [ ] Sighash for `0x01` follows BIP-341; each later scheme defines its own,
       binding the `scheme_id`.
 - [x] Policy: spends with an unknown `scheme_id` or leaf version, and any
@@ -190,9 +192,9 @@ Tests that must exist before activation:
 
 ## Choosing a post-quantum scheme
 
-**Status:** not decided (2026-12-07). The registry's labels for `0x02` to
-`0x04` are reservations. Nothing enforces them, and they can be renumbered or
-reassigned until a scheme activates.
+**Status:** not decided (2026-12-07). The registry names no post-quantum
+scheme: v3 keeps `0xa0` to `0xa7` for schemes added later, and one gets a
+number when it activates. The earlier labels for `0x02` to `0x04` are gone.
 
 ### What can be undone
 
@@ -241,7 +243,7 @@ activatable on regtest first.
 
 1. Vendor an ML-DSA implementation, chosen on criterion 3, and check it
    against NIST's test vectors in a unit test.
-2. Give scheme `0x02` rules behind its own script flag, set only on regtest:
+2. Give scheme `0xa0` rules behind its own script flag, set only on regtest:
    a 1,312-byte key (ML-DSA-44), and a key-path signature verified with
    ML-DSA. The opening is then 1,346 bytes.
 3. Define the signature message: BIP-341's, with the scheme bound in through
@@ -257,7 +259,7 @@ activatable on regtest first.
 5. Work out policy: the exact opening size, how many inputs fit a standard
    transaction (about 100 under the 400,000 weight unit limit), and how the
    validation budget should charge a post-quantum signature.
-6. Create, fund and spend a `0x02` output end to end on regtest, with
+6. Create, fund and spend a `0xa0` output end to end on regtest, with
    signatures from a test-only signer.
 7. Write up the findings against the criteria above. No prototype code enters
    master's consensus code until a scheme is chosen.

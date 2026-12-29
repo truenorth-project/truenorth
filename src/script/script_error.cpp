@@ -133,6 +133,8 @@ std::string ScriptErrorString(const ScriptError serror)
             return "P2QRH v3 script path needs a script and a control block under the opening";
         case SCRIPT_ERR_QRH3_SCRIPT_ROOT_MISMATCH:
             return "P2QRH v3 Merkle path does not lead to the committed script root";
+        case SCRIPT_ERR_QRH3_LEAF_VERSION:
+            return "P2QRH v3 leaf version is neither tapscript nor kept for an upgrade";
         case SCRIPT_ERR_UNKNOWN_ERROR:
         case SCRIPT_ERR_ERROR_COUNT:
         default: break;
