@@ -553,6 +553,10 @@ else()
   try_append_linker_flag("-Wl,--high-entropy-va" TARGET core_interface)
   try_append_linker_flag("-Wl,-z,relro" TARGET core_interface)
   try_append_linker_flag("-Wl,-z,now" TARGET core_interface)
+  # RandomX's assembly files don't say that they need no executable stack, and
+  # one such object is enough for the linker to make the whole program's stack
+  # executable.
+  try_append_linker_flag("-Wl,-z,noexecstack" TARGET core_interface)
   # TODO: This can be dropped once Bitcoin Core no longer supports
   #       NetBSD 10.0 or if upstream fix is backported.
   # NetBSD's dynamic linker ld.elf_so < 11.0 supports exactly 2
