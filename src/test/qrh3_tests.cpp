@@ -885,9 +885,13 @@ BOOST_AUTO_TEST_CASE(qrh3_policy_flags)
     // The mempool checks v3 spends against the v3 rules on every chain, so
     // that even a node relaying non-standard transactions only accepts v3
     // spends that are valid with and without v3. Block validity does not use
-    // the flag until activation.
+    // the flag until activation. It is a mandatory flag all the same: a flag
+    // that a block can be checked against and that is not mandatory makes
+    // CheckInputScripts report a script failure in that block as a policy
+    // failure (feature_qrh3.py checks the reason with -par=1).
     BOOST_CHECK(STANDARD_SCRIPT_VERIFY_FLAGS & SCRIPT_VERIFY_QRH3);
-    BOOST_CHECK(!(MANDATORY_SCRIPT_VERIFY_FLAGS & SCRIPT_VERIFY_QRH3));
+    BOOST_CHECK(MANDATORY_SCRIPT_VERIFY_FLAGS & SCRIPT_VERIFY_QRH3);
+    BOOST_CHECK(!(STANDARD_NOT_MANDATORY_VERIFY_FLAGS & SCRIPT_VERIFY_QRH3));
 }
 
 BOOST_AUTO_TEST_CASE(qrh3_spends_are_non_standard_before_activation)
