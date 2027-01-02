@@ -1,11 +1,5 @@
 # Fuzz targets that are expected to fail test/run-fuzz-smoke.sh, one per line.
 #
-# 225 of 227 targets pass as of 2026-12-21. The two below fail in the
-# harness's own setup, before anything target-specific is reached. The script
-# compares this list in both directions, so fixing the cause means removing
-# the lines.
-
-# sanity_check_snapshot: the regtest assumeutxo data does not match the chain
-# the harness builds (`stats.hashBlock == cp_au_data.blockhash`).
-utxo_snapshot
-utxo_snapshot_invalid
+# None: 227 of 227 targets pass as of 2026-12-21. The script compares this
+# list in both directions, so a target that starts failing breaks the build
+# until it is fixed or listed here with its cause.

@@ -790,11 +790,13 @@ public:
                 .blockhash = consteval_ctor(uint256{"635e110a2f30b4857c6f0eb93e099e1881e8a43cfe25595ac02e4b6e88943521"}),
             },
             {
-                // For use by fuzz target src/test/fuzz/utxo_snapshot.cpp
+                // For use by fuzz target src/test/fuzz/utxo_snapshot.cpp: the
+                // chain it builds in a fuzz build, where a block's proof of
+                // work is one bit of its RandomX hash (see CheckProofOfWork).
                 .height = 200,
-                .hash_serialized = AssumeutxoHash{uint256{"17dcc016d188d16068907cdeb38b75691a118d43053b8cd6a25969419381d13a"}},
+                .hash_serialized = AssumeutxoHash{uint256{"c5d1793cd1538bb3ab6907366fc413767c07c78ed8dedc9605a34da29600e2cf"}},
                 .m_chain_tx_count = 201,
-                .blockhash = consteval_ctor(uint256{"385901ccbd69dff6bbd00065d01fb8a9e464dede7cfe0372443884f9b1dcf6b9"}),
+                .blockhash = consteval_ctor(uint256{"11bbea31ece76a88419df08b5f1d0562c11e5bc238a2b600b764a7e77d8567ab"}),
             },
             {
                 // For use by test/functional/feature_assumeutxo.py
